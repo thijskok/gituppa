@@ -1,0 +1,209 @@
+mod error;
+mod parse;
+mod query;
+
+use std::time::Duration;
+
+use serde_json::json;
+
+use crate::auth::TokenKind;
+use crate::model::{Pr, Source};
+pub use error::{ApiError, check_response, error_chain};
+pub use parse::{parse_prs, parse_viewer, sso_warning};
+use query::{PR_QUERY, VIEWER_QUERY, search_query};
+
+pub const GRAPHQL_URL: &str = "https://api.github.com/graphql";
+
+/// An org the viewer belongs to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Org {
+    pub login: String,
+    /// GitHub's database ID, as the `X-GitHub-SSO` header names orgs.
+    pub id: u64,
+}
+
+/// The user the token belongs to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Viewer {
+    pub login: String,
+    /// The first page of orgs (up to 100), enough to name orgs in SSO warnings.
+    pub orgs: Vec<Org>,
+    /// How many orgs the viewer belongs to in total.
+    pub org_count: usize,
+    /// From `X-OAuth-Scopes`; None when GitHub doesn't send it (fine-grained tokens).
+    pub scopes: Option<Vec<String>>,
+    /// GraphQL partial errors from the viewer query.
+    pub warnings: Vec<String>,
+}
+
+/// The PRs from one fetch, before merging and grouping.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FetchResult {
+    /// Every PR as returned, once per search that found it; `sources` names that search.
+    pub prs: Vec<Pr>,
+    /// GraphQL partial errors and SSO warnings.
+    pub warnings: Vec<String>,
+}
+
+/// Transport-independent view of an HTTP response. Header names are lowercase.
+#[derive(Debug, Clone)]
+pub struct RawResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
+/// Warnings for scopes the search needs but the token lacks. Only OAuth and classic tokens
+/// have scopes to check.
+pub fn scope_warnings(viewer: &Viewer, kind: TokenKind) -> Vec<String> {
+    if !matches!(kind, TokenKind::OAuth | TokenKind::Classic) {
+        return Vec::new();
+    }
+    let Some(scopes) = &viewer.scopes else {
+        return Vec::new();
+    };
+    const REQUIRED_SCOPES: [&str; 2] = ["repo", "read:org"];
+    REQUIRED_SCOPES
+        .iter()
+        .filter(|required| !scopes.iter().any(|scope| scope == *required))
+        .map(|missing| format!("token lacks scope: {missing}"))
+        .collect()
+}
+
+/// Talks to GitHub's GraphQL API with one token.
+pub struct Client {
+    token: String,
+    http: reqwest::blocking::Client,
+}
+
+impl Client {
+    /// A client for `token`.
+    ///
+    /// Fails only if the TLS backend can't start (for example, unreadable system
+    /// certificates).
+    pub fn new(token: String) -> Result<Client, ApiError> {
+        let http = reqwest::blocking::Client::builder()
+            .user_agent("gituppa")
+            .timeout(Duration::from_secs(15))
+            .build()
+            .map_err(|error| ApiError::Network(error_chain(&error)))?;
+        Ok(Client { token, http })
+    }
+
+    /// Fetches who the token belongs to.
+    pub fn viewer(&self) -> Result<Viewer, ApiError> {
+        let response = self.post(json!({ "query": VIEWER_QUERY }))?;
+        check_response(&response)?;
+        parse_viewer(&response)
+    }
+
+    /// Runs the four searches in one request, with the viewer's orgs to name in SSO warnings.
+    pub fn pull_requests(
+        &self,
+        viewer: &Viewer,
+        team_requests: bool,
+    ) -> Result<FetchResult, ApiError> {
+        let body = json!({
+            "query": PR_QUERY,
+            "variables": {
+                "login": viewer.login,
+                "needsReview": search_query(Source::ReviewRequested, team_requests),
+                "assigned": search_query(Source::Assigned, team_requests),
+                "mine": search_query(Source::Authored, team_requests),
+                "reviewed": search_query(Source::Reviewed, team_requests),
+            }
+        });
+        let response = self.post(body)?;
+        check_response(&response)?;
+        let mut result = parse_prs(&response.body)?;
+        result.warnings.extend(sso_warning(&response, &viewer.orgs));
+        Ok(result)
+    }
+
+    /// Sends a GraphQL request and returns the response whatever its status.
+    fn post(&self, body: serde_json::Value) -> Result<RawResponse, ApiError> {
+        let response = self
+            .http
+            .post(GRAPHQL_URL)
+            .bearer_auth(&self.token)
+            .json(&body)
+            .send()
+            .map_err(|error| ApiError::Network(error_chain(&error)))?;
+        let status = response.status().as_u16();
+        let headers = response
+            .headers()
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_lowercase(),
+                    value.to_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        let body = response
+            .text()
+            .map_err(|error| ApiError::Network(error_chain(&error)))?;
+        Ok(RawResponse {
+            status,
+            headers,
+            body,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::viewer;
+
+    #[test]
+    fn it_warns_about_a_missing_read_org_scope() {
+        // Given
+        let viewer = viewer().with_scopes(&["repo"]);
+
+        // When
+        let warnings = scope_warnings(&viewer, TokenKind::Classic);
+
+        // Then
+        assert_eq!(warnings, vec!["token lacks scope: read:org"]);
+    }
+
+    #[test]
+    fn it_warns_about_every_missing_scope() {
+        // Given
+        let viewer = viewer().with_scopes(&[]);
+
+        // When
+        let warnings = scope_warnings(&viewer, TokenKind::OAuth);
+
+        // Then
+        assert_eq!(
+            warnings,
+            vec!["token lacks scope: repo", "token lacks scope: read:org"]
+        );
+    }
+
+    #[test]
+    fn it_does_not_check_scopes_of_a_fine_grained_token() {
+        // Given (fine-grained tokens have permissions, not scopes)
+        let viewer = viewer().with_scopes(&["repo"]);
+
+        // When
+        let warnings = scope_warnings(&viewer, TokenKind::FineGrained);
+
+        // Then
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn it_does_not_warn_without_a_scope_header() {
+        // Given
+        let viewer = viewer().without_scope_header();
+
+        // When
+        let warnings = scope_warnings(&viewer, TokenKind::Classic);
+
+        // Then
+        assert!(warnings.is_empty());
+    }
+}

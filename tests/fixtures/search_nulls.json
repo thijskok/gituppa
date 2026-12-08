@@ -1,0 +1,86 @@
+{
+  "data": {
+    "needsReview": {
+      "nodes": [
+        null,
+        {
+          "url": "https://github.com/acme/api/pull/1",
+          "number": 1,
+          "title": "From a deleted user",
+          "isDraft": false,
+          "updatedAt": "2026-12-06T10:00:00Z",
+          "reviewDecision": null,
+          "mergeable": "UNKNOWN",
+          "author": null,
+          "repository": {
+            "nameWithOwner": "acme/api"
+          },
+          "commits": {
+            "nodes": []
+          },
+          "reviews": {
+            "nodes": []
+          },
+          "reviewRequests": {
+            "totalCount": 0
+          },
+          "latestReviews": {
+            "totalCount": 0,
+            "nodes": []
+          },
+          "latestOpinionatedReviews": {
+            "nodes": []
+          }
+        }
+      ]
+    },
+    "assigned": {
+      "nodes": [
+        {
+          "url": "https://github.com/acme/api/pull/2",
+          "number": 2,
+          "title": "No checks configured",
+          "isDraft": false,
+          "updatedAt": "2026-12-06T10:00:00Z",
+          "reviewDecision": null,
+          "mergeable": "MERGEABLE",
+          "author": {
+            "login": "jdoe"
+          },
+          "repository": {
+            "nameWithOwner": "acme/api"
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "committedDate": "2026-12-06T09:00:00Z",
+                  "statusCheckRollup": null
+                }
+              }
+            ]
+          },
+          "reviews": {
+            "nodes": []
+          },
+          "reviewRequests": {
+            "totalCount": 0
+          },
+          "latestReviews": {
+            "totalCount": 0,
+            "nodes": []
+          },
+          "latestOpinionatedReviews": {
+            "nodes": []
+          }
+        }
+      ]
+    },
+    "mine": {
+      "nodes": []
+    },
+    "reviewed": {
+      "nodes": []
+    }
+  }
+}

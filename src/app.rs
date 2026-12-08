@@ -1,0 +1,1205 @@
+use std::time::Duration;
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::widgets::ListState;
+
+use crate::APP_NAME;
+use crate::auth::{Token, TokenKind, TokenSource, limited_token_warning};
+use crate::config::Config;
+use crate::model::{Group, Pr, Snapshot};
+use crate::worker::Event;
+
+/// One line of the list. Only `Pr` rows are selectable; the rest frame each group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Row {
+    Header { group: Group, count: usize },
+    Rule { group: Group },
+    Labels,
+    Spacer,
+    Pr { section: usize, index: usize },
+}
+
+/// What a key press asks the main loop to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Nothing for the main loop to do; the app already handled the key.
+    None,
+    Quit,
+    /// Open this URL in the browser.
+    Open(String),
+    Refresh,
+    /// Refetch with the new team-requests setting.
+    ToggleTeams,
+}
+
+/// Where the shown snapshot came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotOrigin {
+    /// Read from disk at startup, so it may be stale or another account's.
+    Cache,
+    /// Fetched from GitHub during this run.
+    Live,
+}
+
+/// Everything the UI shows, and how key presses and worker events change it.
+pub struct App {
+    /// Owners (orgs or users) to show; empty means all. Matched case-insensitively.
+    pub orgs: Vec<String>,
+    pub refresh_interval: Duration,
+    pub snapshot: Option<Snapshot>,
+    pub origin: SnapshotOrigin,
+    pub token_source: TokenSource,
+    pub token_kind: TokenKind,
+    pub token_warning: Option<String>,
+    /// Whether searches include review requests sent to your teams.
+    pub team_requests: bool,
+    /// The team setting of the fetch in flight (or the last one sent).
+    in_flight_team_requests: bool,
+    /// A fetch is in flight.
+    pub refreshing: bool,
+    /// Latest fetch error; cleared by the next successful snapshot.
+    pub error: Option<String>,
+    /// A local hiccup (such as no browser), shown until the next key press. Unlike `error`,
+    /// it says nothing about GitHub, so it doesn't change the Rex status.
+    pub notice: Option<String>,
+    pub show_help: bool,
+    /// The selected row, counting the group rows too.
+    ///
+    /// Always a PR row or None.
+    pub list_state: ListState,
+    /// Body height in rows, set by the UI every frame.
+    pub page_height: usize,
+}
+
+impl App {
+    /// An app with no snapshot yet, set up from the token and the config.
+    pub fn new(token: &Token, config: &Config) -> App {
+        App {
+            orgs: config.orgs.clone(),
+            refresh_interval: config.refresh_interval(),
+            snapshot: None,
+            origin: SnapshotOrigin::Cache,
+            token_source: token.source,
+            token_kind: token.kind,
+            token_warning: limited_token_warning(token),
+            team_requests: config.team_requests,
+            in_flight_team_requests: config.team_requests,
+            refreshing: false,
+            error: None,
+            notice: None,
+            show_help: false,
+            list_state: ListState::default(),
+            page_height: 0,
+        }
+    }
+
+    /// The list's rows: per group a header, a rule, the column labels and its PRs, with a
+    /// spacer between groups.
+    pub fn rows(&self) -> Vec<Row> {
+        let Some(snapshot) = &self.snapshot else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        for (section_index, section) in snapshot.sections.iter().enumerate() {
+            if section_index > 0 {
+                rows.push(Row::Spacer);
+            }
+            rows.push(Row::Header {
+                group: section.group,
+                count: section.entries.len(),
+            });
+            rows.push(Row::Rule {
+                group: section.group,
+            });
+            rows.push(Row::Labels);
+            rows.extend((0..section.entries.len()).map(|index| Row::Pr {
+                section: section_index,
+                index,
+            }));
+        }
+        rows
+    }
+
+    /// The PR on the selected row, if any.
+    pub fn selected_pr(&self) -> Option<&Pr> {
+        let row = *self.rows().get(self.list_state.selected()?)?;
+        self.pr_at(row)
+    }
+
+    /// Shows a new snapshot and keeps the selection on the same PR.
+    ///
+    /// When that PR is gone, the nearest PR row is selected instead.
+    pub fn apply_snapshot(&mut self, snapshot: Snapshot, origin: SnapshotOrigin) {
+        let snapshot = self.keep_configured_orgs(snapshot);
+        let previous_url = self.selected_pr().map(|pr| pr.url.clone());
+        let previous_row = self.list_state.selected().unwrap_or(0);
+
+        self.snapshot = Some(snapshot);
+        self.origin = origin;
+        self.refreshing = false;
+        self.error = None;
+
+        let rows = self.rows();
+        let same_pr = previous_url.and_then(|url| {
+            rows.iter()
+                .position(|row| self.pr_at(*row).is_some_and(|pr| pr.url == url))
+        });
+        let selected = same_pr.or_else(|| nearest_pr_row(&rows, previous_row, Direction::Down));
+        self.list_state.select(selected);
+    }
+
+    /// Shows a failed fetch, keeping whatever snapshot is already on screen.
+    pub fn apply_error(&mut self, message: String) {
+        self.error = Some(message);
+        self.refreshing = false;
+    }
+
+    /// Returns false when a refresh is already running.
+    /// True while the app waits on GitHub: loading the first snapshot, or refreshing.
+    pub fn is_busy(&self) -> bool {
+        let loading = self.snapshot.is_none() && self.error.is_none();
+        loading || self.refreshing
+    }
+
+    pub fn start_refresh(&mut self) -> bool {
+        if self.refreshing {
+            return false;
+        }
+        self.refreshing = true;
+        self.in_flight_team_requests = self.team_requests;
+        true
+    }
+
+    /// Applies what the worker reports. Returns true when the caller should send another
+    /// refresh: the team setting changed while the fetch was in flight, whether that fetch
+    /// succeeded or failed. The new refresh is already marked as started.
+    pub fn apply_event(&mut self, event: Event) -> bool {
+        match event {
+            Event::Viewer(login) => self.apply_viewer(&login),
+            Event::Snapshot(snapshot) => self.apply_snapshot(snapshot, SnapshotOrigin::Live),
+            Event::Failed(error) => {
+                let message = error.message(
+                    self.token_source,
+                    self.snapshot.is_some(),
+                    self.refresh_interval,
+                );
+                self.apply_error(message);
+            }
+        }
+        if self.refreshing || self.in_flight_team_requests == self.team_requests {
+            return false;
+        }
+        self.start_refresh()
+    }
+
+    /// Shows the URL that couldn't be opened, so the user can copy it.
+    pub fn open_failed(&mut self, url: &str) {
+        self.notice = Some(format!("Couldn't open browser. URL: {url}"));
+    }
+
+    /// The worker thread is gone: say so instead of spinning forever.
+    pub fn worker_stopped(&mut self) {
+        self.apply_error(format!("Background fetching stopped. Restart {APP_NAME}."));
+    }
+
+    /// Updates the app for a key press and returns what the main loop should do about it.
+    pub fn handle_key(&mut self, key: KeyEvent) -> Action {
+        if key.kind != KeyEventKind::Press {
+            return Action::None;
+        }
+        self.notice = None;
+        let ctrl_c =
+            key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl_c || key.code == KeyCode::Char('q') {
+            return Action::Quit;
+        }
+        if self.show_help {
+            self.show_help = false;
+            return Action::None;
+        }
+
+        match key.code {
+            KeyCode::Esc => Action::Quit,
+            KeyCode::Char('?') => {
+                self.show_help = true;
+                Action::None
+            }
+            KeyCode::Up | KeyCode::Char('k') => self.step(Direction::Up),
+            KeyCode::Down | KeyCode::Char('j') => self.step(Direction::Down),
+            KeyCode::PageUp => self.jump(-(self.page_height.max(1) as isize)),
+            KeyCode::PageDown => self.jump(self.page_height.max(1) as isize),
+            KeyCode::Home => self.jump(isize::MIN),
+            KeyCode::End => self.jump(isize::MAX),
+            KeyCode::Enter => self.open_selected(),
+            KeyCode::Char('r') if self.start_refresh() => Action::Refresh,
+            KeyCode::Char('t') => self.toggle_team_requests(),
+            _ => Action::None,
+        }
+    }
+
+    /// The PR shown on `row`, or None for rows that frame a group.
+    fn pr_at(&self, row: Row) -> Option<&Pr> {
+        let Row::Pr { section, index } = row else {
+            return None;
+        };
+        self.snapshot
+            .as_ref()?
+            .sections
+            .get(section)?
+            .entries
+            .get(index)
+            .map(|entry| &entry.pr)
+    }
+
+    /// Drops PRs whose repo owner isn't in `orgs`, and groups left empty by that.
+    fn keep_configured_orgs(&self, mut snapshot: Snapshot) -> Snapshot {
+        if self.orgs.is_empty() {
+            return snapshot;
+        }
+        let wanted = |repo: &str| {
+            let owner = repo.split('/').next().unwrap_or_default();
+            self.orgs.iter().any(|org| org.eq_ignore_ascii_case(owner))
+        };
+        for section in &mut snapshot.sections {
+            section.entries.retain(|entry| wanted(&entry.pr.repo));
+        }
+        snapshot
+            .sections
+            .retain(|section| !section.entries.is_empty());
+        snapshot
+    }
+
+    /// Drops a cached snapshot that belongs to another account. Live snapshots are
+    /// always for the current viewer.
+    fn apply_viewer(&mut self, login: &str) {
+        let foreign_cache = self.origin == SnapshotOrigin::Cache
+            && self
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.login != login);
+        if foreign_cache {
+            self.snapshot = None;
+            self.list_state.select(None);
+        }
+    }
+
+    /// Opens the selected PR, or in demo mode says what it would open: demo links lead
+    /// nowhere.
+    fn open_selected(&mut self) -> Action {
+        let Some(link) = self.link_to_open() else {
+            return Action::None;
+        };
+        if self.token_source != TokenSource::Demo {
+            return Action::Open(link);
+        }
+        self.notice = Some(format!("Demo mode: would open {link}"));
+        Action::None
+    }
+
+    /// What Enter opens: the "files changed" page when you're asked to review, since reading
+    /// the diff is the next step, and the PR's main page otherwise.
+    fn link_to_open(&self) -> Option<String> {
+        let row = *self.rows().get(self.list_state.selected()?)?;
+        let Row::Pr { section, index } = row else {
+            return None;
+        };
+        let section = self.snapshot.as_ref()?.sections.get(section)?;
+        let pr = &section.entries.get(index)?.pr;
+        let link = match section.group {
+            Group::Review => &pr.review_url,
+            Group::Fix | Group::Merge | Group::Build | Group::Waiting => &pr.url,
+        };
+        Some(link.clone())
+    }
+
+    /// Flips the team-requests setting and refetches with it.
+    ///
+    /// When a refresh is already running, its result triggers the refetch instead.
+    fn toggle_team_requests(&mut self) -> Action {
+        self.team_requests = !self.team_requests;
+        if !self.start_refresh() {
+            return Action::None;
+        }
+        Action::ToggleTeams
+    }
+
+    /// Moves to the next PR row in `direction`, staying put at either end.
+    fn step(&mut self, direction: Direction) -> Action {
+        let rows = self.rows();
+        let Some(current) = self.list_state.selected() else {
+            return Action::None;
+        };
+        let next = match direction {
+            Direction::Down => first_pr_row(&rows, current + 1, Direction::Down),
+            Direction::Up => current
+                .checked_sub(1)
+                .and_then(|from| first_pr_row(&rows, from, Direction::Up)),
+        };
+        if let Some(next) = next {
+            self.list_state.select(Some(next));
+        }
+        Action::None
+    }
+
+    /// Jumps `delta` rows (clamped to the list) and snaps to the nearest PR row.
+    ///
+    /// The snap prefers the direction of travel.
+    fn jump(&mut self, delta: isize) -> Action {
+        let rows = self.rows();
+        let Some(current) = self.list_state.selected() else {
+            return Action::None;
+        };
+        let last = rows.len().saturating_sub(1);
+        let target = current.saturating_add_signed(delta).min(last);
+        let direction = if delta < 0 {
+            Direction::Up
+        } else {
+            Direction::Down
+        };
+        self.list_state
+            .select(nearest_pr_row(&rows, target, direction));
+        Action::None
+    }
+}
+
+/// Which way to move through the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Up,
+    Down,
+}
+
+impl Direction {
+    /// The opposite direction.
+    fn reverse(self) -> Direction {
+        match self {
+            Direction::Up => Direction::Down,
+            Direction::Down => Direction::Up,
+        }
+    }
+}
+
+/// The first PR row at or beyond `from` in `direction`.
+fn first_pr_row(rows: &[Row], from: usize, direction: Direction) -> Option<usize> {
+    let is_pr = |row_index: &usize| matches!(rows[*row_index], Row::Pr { .. });
+    match direction {
+        Direction::Down => (from..rows.len()).find(is_pr),
+        Direction::Up => (0..=from.min(rows.len().checked_sub(1)?)).rev().find(is_pr),
+    }
+}
+
+/// A PR row near `from`, preferring `direction`, falling back to the other way.
+fn nearest_pr_row(rows: &[Row], from: usize, direction: Direction) -> Option<usize> {
+    first_pr_row(rows, from, direction).or_else(|| first_pr_row(rows, from, direction.reverse()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::github::ApiError;
+    use crate::test_support::{
+        app, app_with, config, demo_app, fine_grained_env_token, pr, snapshot_of,
+    };
+
+    /// REVIEW holds "a" (newest) and "b"; BUILD holds "c".
+    fn two_groups() -> Snapshot {
+        snapshot_of(vec![
+            pr("a").review_requested(),
+            pr("b").review_requested().updated_minutes_ago(2),
+            pr("c"),
+        ])
+    }
+
+    fn pr_in(repo: &str) -> Pr {
+        pr(repo).in_repo(repo)
+    }
+
+    fn offline() -> Event {
+        Event::Failed(ApiError::Network("offline".into()))
+    }
+
+    fn urls(app: &App) -> Vec<String> {
+        let Some(snapshot) = &app.snapshot else {
+            return vec![];
+        };
+        snapshot
+            .sections
+            .iter()
+            .flat_map(|section| section.entries.iter().map(|entry| entry.pr.url.clone()))
+            .collect()
+    }
+
+    mod rows {
+        use super::*;
+
+        #[test]
+        fn it_frames_each_group_with_a_header_rule_labels_and_spacer() {
+            // Given
+            let app = app().showing(two_groups());
+
+            // When
+            let rows = app.rows();
+
+            // Then
+            let pr = |section, index| Row::Pr { section, index };
+            assert_eq!(
+                rows,
+                vec![
+                    Row::Header {
+                        group: Group::Review,
+                        count: 2
+                    },
+                    Row::Rule {
+                        group: Group::Review
+                    },
+                    Row::Labels,
+                    pr(0, 0),
+                    pr(0, 1),
+                    Row::Spacer,
+                    Row::Header {
+                        group: Group::Build,
+                        count: 1
+                    },
+                    Row::Rule {
+                        group: Group::Build
+                    },
+                    Row::Labels,
+                    pr(1, 0),
+                ]
+            );
+        }
+    }
+
+    mod selection {
+        use super::*;
+
+        #[test]
+        fn it_selects_the_first_pr_when_a_snapshot_arrives() {
+            // Given
+            let app = app();
+
+            // When
+            let app = app.showing(two_groups());
+
+            // Then
+            assert_eq!(app.selected_url(), Some("a"));
+        }
+
+        #[test]
+        fn it_keeps_the_selected_pr_selected_when_it_moves() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::End);
+
+            // When
+            let app = app.showing(snapshot_of(vec![pr("c").review_requested(), pr("a")]));
+
+            // Then
+            assert_eq!(app.selected_url(), Some("c"));
+        }
+
+        #[test]
+        fn it_selects_the_pr_on_the_same_row_when_the_selected_one_is_gone() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::Down);
+
+            // When
+            let app = app.showing(snapshot_of(vec![
+                pr("a").review_requested(),
+                pr("x").review_requested().updated_minutes_ago(2),
+                pr("y").review_requested().updated_minutes_ago(3),
+            ]));
+
+            // Then
+            assert_eq!(app.selected_url(), Some("x"));
+        }
+
+        #[test]
+        fn it_selects_the_last_pr_when_the_list_got_shorter() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::End);
+
+            // When
+            let app = app.showing(snapshot_of(vec![pr("a").review_requested()]));
+
+            // Then
+            assert_eq!(app.selected_url(), Some("a"));
+        }
+
+        #[test]
+        fn it_selects_nothing_when_the_list_is_empty() {
+            // Given
+            let app = app().showing(two_groups());
+
+            // When
+            let app = app.showing(snapshot_of(vec![]));
+
+            // Then
+            assert_eq!(app.list_state.selected(), None);
+        }
+    }
+
+    mod org_filter {
+        use super::*;
+
+        #[test]
+        fn it_shows_only_prs_from_the_configured_orgs() {
+            // Given
+            let app = app_with(&config().with_orgs(&["acme"]));
+
+            // When
+            let app = app.showing(snapshot_of(vec![pr_in("acme/api"), pr_in("globex/web")]));
+
+            // Then
+            assert_eq!(urls(&app), vec!["acme/api"]);
+        }
+
+        #[test]
+        fn it_filters_a_cached_snapshot_too() {
+            // Given
+            let app = app_with(&config().with_orgs(&["acme"]));
+
+            // When
+            let app = app.with_cached(snapshot_of(vec![pr_in("acme/api"), pr_in("globex/web")]));
+
+            // Then
+            assert_eq!(urls(&app), vec!["acme/api"]);
+        }
+
+        #[test]
+        fn it_matches_org_names_regardless_of_case() {
+            // Given
+            let app = app_with(&config().with_orgs(&["Acme"]));
+
+            // When
+            let app = app.showing(snapshot_of(vec![pr_in("acme/api")]));
+
+            // Then
+            assert_eq!(urls(&app), vec!["acme/api"]);
+        }
+
+        #[test]
+        fn it_leaves_out_groups_the_filter_emptied() {
+            // Given
+            let app = app_with(&config().with_orgs(&["acme"]));
+
+            // When
+            let app = app.showing(snapshot_of(vec![
+                pr_in("acme/api").review_requested(),
+                pr_in("globex/web").failing_ci(),
+            ]));
+
+            // Then
+            let groups: Vec<Group> = app
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .sections
+                .iter()
+                .map(|section| section.group)
+                .collect();
+            assert_eq!(groups, vec![Group::Review]);
+        }
+    }
+
+    mod navigation {
+        use super::*;
+
+        #[test]
+        fn it_can_move_to_the_next_pr_across_a_group_heading() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            app.press(KeyCode::Down);
+            app.press(KeyCode::Down);
+
+            // Then
+            assert_eq!(app.selected_url(), Some("c"));
+        }
+
+        #[test]
+        fn it_can_move_with_j_and_k() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            app.press(KeyCode::Char('j'));
+            app.press(KeyCode::Char('j'));
+            app.press(KeyCode::Char('k'));
+
+            // Then
+            assert_eq!(app.selected_url(), Some("b"));
+        }
+
+        #[test]
+        fn it_can_jump_to_the_last_and_first_pr() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            app.press(KeyCode::End);
+            let after_end = app.selected_url().map(str::to_string);
+            app.press(KeyCode::Home);
+
+            // Then
+            assert_eq!(after_end.as_deref(), Some("c"));
+            assert_eq!(app.selected_url(), Some("a"));
+        }
+
+        #[test]
+        fn it_can_page_down_and_up_landing_on_a_pr() {
+            // Given (a page of 2 rows lands on the spacer, then on a rule)
+            let mut app = app().showing(two_groups());
+            app.page_height = 2;
+
+            // When
+            app.press(KeyCode::PageDown);
+            let after_page_down = app.selected_url().map(str::to_string);
+            app.press(KeyCode::PageUp);
+
+            // Then
+            assert_eq!(after_page_down.as_deref(), Some("c"));
+            assert_eq!(app.selected_url(), Some("b"));
+        }
+
+        #[test]
+        fn it_does_not_move_past_the_first_or_last_pr() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            app.press(KeyCode::Up);
+            let at_top = app.selected_url().map(str::to_string);
+            app.press(KeyCode::End);
+            app.press(KeyCode::Down);
+
+            // Then
+            assert_eq!(at_top.as_deref(), Some("a"));
+            assert_eq!(app.selected_url(), Some("c"));
+        }
+
+        #[test]
+        fn it_never_selects_a_heading_rule_label_or_spacer_row() {
+            // Given
+            let mut app = app().showing(two_groups());
+            let keys = [
+                KeyCode::PageDown,
+                KeyCode::PageUp,
+                KeyCode::Home,
+                KeyCode::End,
+            ];
+
+            // When
+            let mut selected_rows = vec![];
+            for page_height in 1..=6 {
+                app.page_height = page_height;
+                for start in ["a", "b", "c"] {
+                    for key in keys {
+                        app.press(KeyCode::Home);
+                        while app.selected_url() != Some(start) {
+                            app.press(KeyCode::Down);
+                        }
+                        app.press(key);
+                        selected_rows.push(app.rows()[app.list_state.selected().unwrap()]);
+                    }
+                }
+            }
+
+            // Then
+            assert!(
+                selected_rows
+                    .iter()
+                    .all(|row| matches!(row, Row::Pr { .. }))
+            );
+        }
+    }
+
+    mod opening {
+        use super::*;
+
+        #[test]
+        fn it_can_open_the_files_changed_page_of_a_pr_to_review() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            let action = app.press(KeyCode::Enter);
+
+            // Then
+            assert_eq!(action, Action::Open("a/files".into()));
+        }
+
+        #[test]
+        fn it_opens_the_pr_page_outside_review() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::End);
+
+            // When
+            let action = app.press(KeyCode::Enter);
+
+            // Then
+            assert_eq!(action, Action::Open("c".into()));
+        }
+
+        #[test]
+        fn it_does_not_open_anything_when_the_list_is_empty() {
+            // Given
+            let mut app = app().showing(snapshot_of(vec![]));
+
+            // When
+            let action = app.press(KeyCode::Enter);
+
+            // Then
+            assert_eq!(action, Action::None);
+        }
+
+        #[test]
+        fn it_shows_a_notice_not_an_error_when_the_browser_cannot_be_opened() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            app.open_failed("https://x/1");
+
+            // Then
+            assert_eq!(
+                app.notice.as_deref(),
+                Some("Couldn't open browser. URL: https://x/1")
+            );
+            assert_eq!(app.error, None);
+        }
+
+        #[test]
+        fn it_clears_the_notice_on_the_next_key_press() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.open_failed("https://x/1");
+
+            // When
+            app.press(KeyCode::Down);
+
+            // Then
+            assert_eq!(app.notice, None);
+        }
+
+        #[test]
+        fn it_does_not_open_made_up_links_in_demo_mode() {
+            // Given
+            let mut app = demo_app().showing(two_groups());
+
+            // When
+            let action = app.press(KeyCode::Enter);
+
+            // Then
+            assert_eq!(action, Action::None);
+            assert_eq!(app.notice.as_deref(), Some("Demo mode: would open a/files"));
+        }
+    }
+
+    mod refreshing {
+        use super::*;
+
+        #[test]
+        fn it_can_refresh() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            let action = app.press(KeyCode::Char('r'));
+
+            // Then
+            assert_eq!(action, Action::Refresh);
+            assert!(app.refreshing);
+        }
+
+        #[test]
+        fn it_can_refresh_again_once_the_snapshot_arrived() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::Char('r'));
+            app.apply_event(Event::Snapshot(two_groups()));
+
+            // When
+            let action = app.press(KeyCode::Char('r'));
+
+            // Then
+            assert_eq!(action, Action::Refresh);
+        }
+
+        #[test]
+        fn it_cannot_refresh_while_a_refresh_is_running() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::Char('r'));
+
+            // When
+            let action = app.press(KeyCode::Char('r'));
+
+            // Then
+            assert_eq!(action, Action::None);
+        }
+
+        #[test]
+        fn it_can_toggle_team_requests() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            let action = app.press(KeyCode::Char('t'));
+
+            // Then
+            assert_eq!(action, Action::ToggleTeams);
+            assert!(app.team_requests);
+        }
+
+        #[test]
+        fn it_toggles_team_requests_without_refreshing_while_a_refresh_is_running() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::Char('r'));
+
+            // When
+            let action = app.press(KeyCode::Char('t'));
+
+            // Then
+            assert_eq!(action, Action::None);
+            assert!(app.team_requests);
+        }
+
+        #[test]
+        fn it_refetches_when_team_requests_changed_during_a_failed_fetch() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::Char('r'));
+            app.press(KeyCode::Char('t'));
+
+            // When
+            let refetch = app.apply_event(offline());
+
+            // Then
+            assert!(refetch);
+            assert!(app.refreshing);
+        }
+
+        #[test]
+        fn it_refetches_when_team_requests_changed_during_a_successful_fetch() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::Char('r'));
+            app.press(KeyCode::Char('t'));
+
+            // When
+            let refetch = app.apply_event(Event::Snapshot(two_groups()));
+
+            // Then
+            assert!(refetch);
+        }
+
+        #[test]
+        fn it_does_not_refetch_when_team_requests_did_not_change() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::Char('r'));
+
+            // When
+            let refetch = app.apply_event(Event::Snapshot(two_groups()));
+
+            // Then
+            assert!(!refetch);
+            assert!(!app.refreshing);
+        }
+    }
+
+    mod errors {
+        use super::*;
+
+        #[test]
+        fn it_keeps_the_list_when_a_fetch_fails() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.start_refresh();
+
+            // When
+            app.apply_event(offline());
+
+            // Then
+            assert_eq!(urls(&app), vec!["a", "b", "c"]);
+            assert!(!app.refreshing);
+            assert_eq!(
+                app.error.as_deref(),
+                Some("Can't reach GitHub (offline). Showing cached data, retrying in 2m.")
+            );
+        }
+
+        #[test]
+        fn it_mentions_the_configured_refresh_interval_in_a_network_error() {
+            // Given
+            let mut app = app_with(&config().refreshing_every(300));
+            app.start_refresh();
+
+            // When
+            app.apply_event(offline());
+
+            // Then
+            assert_eq!(
+                app.error.as_deref(),
+                Some("Can't reach GitHub (offline). Retrying in 5m.")
+            );
+        }
+
+        #[test]
+        fn it_clears_the_error_when_the_next_snapshot_arrives() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.apply_event(offline());
+
+            // When
+            app.apply_event(Event::Snapshot(two_groups()));
+
+            // Then
+            assert_eq!(app.error, None);
+        }
+
+        #[test]
+        fn it_shows_an_error_when_background_fetching_stops() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.start_refresh();
+
+            // When
+            app.worker_stopped();
+
+            // Then
+            assert!(!app.refreshing);
+            assert_eq!(
+                app.error.as_deref(),
+                Some("Background fetching stopped. Restart GitUppa.")
+            );
+        }
+    }
+
+    mod viewer {
+        use super::*;
+
+        #[test]
+        fn it_drops_a_cached_snapshot_of_another_account() {
+            // Given
+            let mut app = app().with_cached(two_groups());
+
+            // When
+            app.apply_event(Event::Viewer("someone-else".into()));
+
+            // Then
+            assert!(app.snapshot.is_none());
+            assert_eq!(app.list_state.selected(), None);
+        }
+
+        #[test]
+        fn it_keeps_a_cached_snapshot_of_the_same_account() {
+            // Given
+            let mut app = app().with_cached(two_groups());
+
+            // When
+            app.apply_event(Event::Viewer("tkok".into()));
+
+            // Then
+            assert!(app.snapshot.is_some());
+        }
+
+        #[test]
+        fn it_keeps_a_live_snapshot_whatever_the_viewer() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            app.apply_event(Event::Viewer("someone-else".into()));
+
+            // Then
+            assert!(app.snapshot.is_some());
+        }
+    }
+
+    mod help_and_quit {
+        use super::*;
+
+        #[test]
+        fn it_can_open_help() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            app.press(KeyCode::Char('?'));
+
+            // Then
+            assert!(app.show_help);
+        }
+
+        #[test]
+        fn it_closes_help_on_any_other_key_without_acting_on_it() {
+            // Given
+            let mut app = app().showing(two_groups()).with_help_open();
+
+            // When
+            let action = app.press(KeyCode::Enter);
+
+            // Then
+            assert_eq!(action, Action::None);
+            assert!(!app.show_help);
+        }
+
+        #[test]
+        fn it_closes_help_with_esc_before_quitting_with_it() {
+            // Given
+            let mut app = app().showing(two_groups()).with_help_open();
+
+            // When
+            let first = app.press(KeyCode::Esc);
+            let second = app.press(KeyCode::Esc);
+
+            // Then
+            assert_eq!(first, Action::None);
+            assert_eq!(second, Action::Quit);
+        }
+
+        #[test]
+        fn it_can_quit_with_q_even_when_help_is_open() {
+            // Given
+            let mut app = app().showing(two_groups()).with_help_open();
+
+            // When
+            let action = app.press(KeyCode::Char('q'));
+
+            // Then
+            assert_eq!(action, Action::Quit);
+        }
+
+        #[test]
+        fn it_can_quit_with_ctrl_c_even_when_help_is_open() {
+            // Given
+            let mut app = app().showing(two_groups()).with_help_open();
+
+            // When
+            let action = app.press_ctrl('c');
+
+            // Then
+            assert_eq!(action, Action::Quit);
+        }
+
+        #[test]
+        fn it_ignores_key_releases() {
+            // Given (Windows reports both press and release)
+            let mut app = app().showing(two_groups());
+            let mut release = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+            release.kind = KeyEventKind::Release;
+
+            // When
+            let action = app.handle_key(release);
+
+            // Then
+            assert_eq!(action, Action::None);
+            assert_eq!(app.selected_url(), Some("a"));
+        }
+    }
+
+    mod startup {
+        use super::*;
+
+        #[test]
+        fn it_starts_with_team_requests_from_the_config() {
+            // Given
+            let config = config().with_team_requests();
+
+            // When
+            let app = app_with(&config);
+
+            // Then
+            assert!(app.team_requests);
+        }
+
+        #[test]
+        fn it_warns_about_a_fine_grained_token() {
+            // Given
+            let token = fine_grained_env_token(false);
+
+            // When
+            let app = App::new(&token, &config());
+
+            // Then
+            assert_eq!(
+                app.token_warning.as_deref(),
+                Some("fine-grained token: may only see one org")
+            );
+        }
+
+        #[test]
+        fn it_starts_without_a_snapshot() {
+            // Given
+            let token = fine_grained_env_token(false);
+
+            // When
+            let app = App::new(&token, &config());
+
+            // Then
+            assert!(app.snapshot.is_none());
+        }
+    }
+
+    mod animating {
+        use super::*;
+
+        #[test]
+        fn it_animates_while_the_first_snapshot_loads() {
+            // Given
+            let app = app();
+
+            // When
+            let animating = app.is_busy();
+
+            // Then
+            assert!(animating);
+        }
+
+        #[test]
+        fn it_animates_while_refreshing() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::Char('r'));
+
+            // When
+            let animating = app.is_busy();
+
+            // Then
+            assert!(animating);
+        }
+
+        #[test]
+        fn it_does_not_animate_when_idle() {
+            // Given
+            let app = app().showing(two_groups());
+
+            // When
+            let animating = app.is_busy();
+
+            // Then
+            assert!(!animating);
+        }
+
+        #[test]
+        fn it_does_not_animate_after_the_first_fetch_failed() {
+            // Given
+            let mut app = app();
+            app.start_refresh();
+            app.apply_event(offline());
+
+            // When
+            let animating = app.is_busy();
+
+            // Then
+            assert!(!animating);
+        }
+    }
+}

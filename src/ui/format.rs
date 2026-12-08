@@ -1,0 +1,165 @@
+//! Small text helpers for rendering: CI symbols and relative ages.
+
+use chrono::{DateTime, Utc};
+
+use crate::model::Ci;
+
+/// One character for the CI column.
+pub fn ci_symbol(ci: Ci) -> &'static str {
+    match ci {
+        Ci::Success => "✓",
+        Ci::Failure => "✗",
+        Ci::Pending => "⟳",
+        Ci::None => "·",
+    }
+}
+
+/// "now", "5m", "3h", "2d" or "4mo": how long ago `then` was, short enough for the AGE
+/// column.
+pub fn relative_age(then: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let age = now - then;
+    if age.num_minutes() < 1 {
+        return "now".to_string();
+    }
+    if age.num_hours() < 1 {
+        return format!("{}m", age.num_minutes());
+    }
+    if age.num_days() < 1 {
+        return format!("{}h", age.num_hours());
+    }
+    if age.num_days() < 30 {
+        return format!("{}d", age.num_days());
+    }
+    format!("{}mo", age.num_days() / 30)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::now;
+    use chrono::Duration;
+
+    fn age_of(elapsed: Duration) -> String {
+        relative_age(now() - elapsed, now())
+    }
+
+    #[test]
+    fn it_says_now_under_a_minute() {
+        // Given
+        let elapsed = Duration::seconds(30);
+
+        // When
+        let age = age_of(elapsed);
+
+        // Then
+        assert_eq!(age, "now");
+    }
+
+    #[test]
+    fn it_shows_minutes_under_an_hour() {
+        // Given
+        let elapsed = Duration::minutes(5);
+
+        // When
+        let age = age_of(elapsed);
+
+        // Then
+        assert_eq!(age, "5m");
+    }
+
+    #[test]
+    fn it_shows_hours_under_a_day() {
+        // Given
+        let elapsed = Duration::hours(2);
+
+        // When
+        let age = age_of(elapsed);
+
+        // Then
+        assert_eq!(age, "2h");
+    }
+
+    #[test]
+    fn it_shows_days_under_a_month() {
+        // Given
+        let elapsed = Duration::days(1);
+
+        // When
+        let age = age_of(elapsed);
+
+        // Then
+        assert_eq!(age, "1d");
+    }
+
+    #[test]
+    fn it_shows_months_after_thirty_days() {
+        // Given
+        let elapsed = Duration::days(45);
+
+        // When
+        let age = age_of(elapsed);
+
+        // Then
+        assert_eq!(age, "1mo");
+    }
+
+    #[test]
+    fn it_says_now_for_a_time_in_the_future() {
+        // Given (clock skew between this machine and GitHub)
+        let elapsed = -Duration::minutes(3);
+
+        // When
+        let age = age_of(elapsed);
+
+        // Then
+        assert_eq!(age, "now");
+    }
+
+    #[test]
+    fn it_shows_a_check_mark_for_passing_ci() {
+        // Given
+        let ci = Ci::Success;
+
+        // When
+        let symbol = ci_symbol(ci);
+
+        // Then
+        assert_eq!(symbol, "✓");
+    }
+
+    #[test]
+    fn it_shows_a_cross_for_failing_ci() {
+        // Given
+        let ci = Ci::Failure;
+
+        // When
+        let symbol = ci_symbol(ci);
+
+        // Then
+        assert_eq!(symbol, "✗");
+    }
+
+    #[test]
+    fn it_shows_a_circle_arrow_for_running_ci() {
+        // Given
+        let ci = Ci::Pending;
+
+        // When
+        let symbol = ci_symbol(ci);
+
+        // Then
+        assert_eq!(symbol, "⟳");
+    }
+
+    #[test]
+    fn it_shows_a_dot_without_ci() {
+        // Given
+        let ci = Ci::None;
+
+        // When
+        let symbol = ci_symbol(ci);
+
+        // Then
+        assert_eq!(symbol, "·");
+    }
+}
