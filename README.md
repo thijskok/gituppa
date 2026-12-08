@@ -2,22 +2,7 @@
 
 A fast terminal client for GitHub. It shows the open pull requests that involve you, grouped, with their CI and review status.
 
-```
-╭ GitUppa ─────────────────────────────── tkok · 2 orgs · via gh · ↻ just now ╮
-│                                                                             │
-│   MERGE (1)                                                                 │
-│   ───────────────────────────────────────────────────────────────────────── │
-│   REPO              PR     TITLE                     CI   AGE    STATUS     │
-│ ▶ acme/web          #455   Fix login redirect        ✓     1d    ready      │
-│                                                                             │
-│   FIX (1)                                                                   │
-│   ───────────────────────────────────────────────────────────────────────── │
-│   REPO              PR     TITLE                     CI   AGE    STATUS     │
-│   acme/api          #812   Add rate limiter          ✗     2h    CI failing │
-│                                                                             │
-│           [↑↓] move  [⏎] open  [r] refresh  [t] teams  [?] help  [q] quit   │
-╰─────────────────────────────────────────────────────────────────────────────╯
-```
+![GitUppa in demo mode](https://raw.githubusercontent.com/thijskok/gituppa/main/screenshot.png)
 
 ## Install
 
