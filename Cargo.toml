@@ -2,7 +2,7 @@
 name = "gituppa"
 version = "0.1.0"
 edition = "2024"
-description = "Terminal client for GitHub that shows the PRs that involve you"
+description = "Your GitHub pull requests, grouped by what to do next, in your terminal"
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/thijskok/gituppa"
