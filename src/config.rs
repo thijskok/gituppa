@@ -19,6 +19,10 @@ pub const TEMPLATE: &str = r#"# GitUppa configuration. Remove the # in front of 
 # Refresh automatically every this many seconds (at least 30).
 # refresh_secs = 120
 
+# Start in the compact layout: column labels once on top, no rule under each group
+# (toggle with v).
+# compact = false
+
 # In Rex, let the pane alert you when something needs you.
 # notify = true
 "#;
@@ -35,6 +39,8 @@ pub struct Config {
     pub refresh_secs: u64,
     /// Whether Rex may alert when something needs you.
     pub notify: bool,
+    /// Whether to start in the compact layout.
+    pub compact: bool,
 }
 
 impl Default for Config {
@@ -44,6 +50,7 @@ impl Default for Config {
             team_requests: false,
             refresh_secs: 120,
             notify: true,
+            compact: false,
         }
     }
 }
@@ -129,6 +136,7 @@ mod tests {
                 team_requests = true
                 refresh_secs = 300
                 notify = false
+                compact = true
             "#;
 
             // When
@@ -139,6 +147,7 @@ mod tests {
             assert!(config.team_requests);
             assert_eq!(config.refresh_interval(), Duration::from_secs(300));
             assert!(!config.notify);
+            assert!(config.compact);
         }
 
         #[test]

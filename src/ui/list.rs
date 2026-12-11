@@ -280,16 +280,29 @@ fn pr_item(
 }
 
 /// The list only scrolls far enough to show the selected row. When that is the first PR of
-/// a group, scroll a little further so the group's header, rule and labels show too.
+/// a group, scroll a little further so the group's header, rule and labels show too, and for
+/// the first group everything above it, such as the compact layout's labels.
 fn keep_group_heading_visible(app: &mut App) {
-    const HEADING_ROWS: usize = 3; // Header, Rule, Labels
     let Some(selected) = app.list_state.selected() else {
         return;
     };
-    let Some(Row::Pr { index: 0, .. }) = app.rows().get(selected).copied() else {
+    let rows = app.rows();
+    let Some(Row::Pr { index: 0, .. }) = rows.get(selected).copied() else {
         return;
     };
-    let heading = selected.saturating_sub(HEADING_ROWS);
+    let heading_rows = rows[..selected]
+        .iter()
+        .rev()
+        .take_while(|row| matches!(row, Row::Header { .. } | Row::Rule { .. } | Row::Labels))
+        .count();
+    let first_group = !rows[..selected]
+        .iter()
+        .any(|row| matches!(row, Row::Pr { .. }));
+    let heading = if first_group {
+        0
+    } else {
+        selected - heading_rows
+    };
     let offset = app.list_state.offset_mut();
     *offset = (*offset).min(heading);
 }
@@ -299,7 +312,9 @@ mod tests {
     use super::*;
     use crate::app::App;
     use crate::model::Pr;
-    use crate::test_support::{app, pr, render, review_and_draft_app, section, snapshot};
+    use crate::test_support::{
+        app, app_with, config, pr, render, review_and_draft_app, section, snapshot,
+    };
     use ratatui::crossterm::event::KeyCode;
     use ratatui::style::{Color, Modifier};
 
@@ -394,6 +409,35 @@ mod tests {
                 screen.text()
             );
             assert!(screen.text().contains("STATUS"), "{}", screen.text());
+        }
+
+        #[test]
+        fn it_brings_back_the_labels_on_top_when_scrolling_up_in_the_compact_layout() {
+            // Given
+            let many = |prefix: &str| -> Vec<Pr> {
+                (0..10)
+                    .map(|number| pr(&format!("https://x/{prefix}{number}")).numbered(number))
+                    .collect()
+            };
+            let mut app = app_with(&config().compact()).showing(snapshot(vec![
+                section(Group::Review, many("r")),
+                section(Group::Build, many("b")),
+            ]));
+            render(&mut app, 80, 14);
+            app.press(KeyCode::End);
+            render(&mut app, 80, 14);
+
+            // When
+            app.press(KeyCode::Home);
+            let screen = render(&mut app, 80, 14);
+
+            // Then
+            assert!(screen.text().contains("STATUS"), "{}", screen.text());
+            assert!(
+                screen.text().contains("AWAITING YOUR REVIEW (10)"),
+                "{}",
+                screen.text()
+            );
         }
     }
 

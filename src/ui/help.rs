@@ -35,6 +35,7 @@ fn help_lines(app: &App) -> Vec<Line<'static>> {
         Line::from("  Enter          Open in browser (REVIEW: files changed)"),
         Line::from("  r              Refresh now"),
         Line::from("  t              Toggle team review requests"),
+        Line::from("  v              Toggle the compact layout"),
         Line::from("  ?              Close this help"),
         Line::from("  q  Esc         Quit"),
         Line::from(""),

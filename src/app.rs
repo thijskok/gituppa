@@ -69,6 +69,8 @@ pub struct App {
     pub list_state: ListState,
     /// Body height in rows, set by the UI every frame.
     pub page_height: usize,
+    /// Leaves out each group's rule and labels, with one label row at the top instead.
+    pub compact: bool,
 }
 
 impl App {
@@ -90,16 +92,20 @@ impl App {
             show_help: false,
             list_state: ListState::default(),
             page_height: 0,
+            compact: config.compact,
         }
     }
 
     /// The list's rows: per group a header, a rule, the column labels and its PRs, with a
-    /// spacer between groups.
+    /// spacer between groups. Compact leaves out the rules and shows the labels once, on top.
     pub fn rows(&self) -> Vec<Row> {
         let Some(snapshot) = &self.snapshot else {
             return Vec::new();
         };
         let mut rows = Vec::new();
+        if self.compact && !snapshot.sections.is_empty() {
+            rows.extend([Row::Labels, Row::Spacer]);
+        }
         for (section_index, section) in snapshot.sections.iter().enumerate() {
             if section_index > 0 {
                 rows.push(Row::Spacer);
@@ -108,10 +114,12 @@ impl App {
                 group: section.group,
                 count: section.entries.len(),
             });
-            rows.push(Row::Rule {
-                group: section.group,
-            });
-            rows.push(Row::Labels);
+            if !self.compact {
+                rows.push(Row::Rule {
+                    group: section.group,
+                });
+                rows.push(Row::Labels);
+            }
             rows.extend((0..section.entries.len()).map(|index| Row::Pr {
                 section: section_index,
                 index,
@@ -233,6 +241,7 @@ impl App {
             KeyCode::Enter => self.open_selected(),
             KeyCode::Char('r') if self.start_refresh() => Action::Refresh,
             KeyCode::Char('t') => self.toggle_team_requests(),
+            KeyCode::Char('v') => self.toggle_compact(),
             _ => Action::None,
         }
     }
@@ -310,6 +319,19 @@ impl App {
             Group::Fix | Group::Merge | Group::Build | Group::Waiting => &pr.url,
         };
         Some(link.clone())
+    }
+
+    /// Switches between the regular and the compact layout, keeping the same PR selected.
+    fn toggle_compact(&mut self) -> Action {
+        let selected_url = self.selected_pr().map(|pr| pr.url.clone());
+        self.compact = !self.compact;
+        let rows = self.rows();
+        let selected = selected_url.and_then(|url| {
+            rows.iter()
+                .position(|row| self.pr_at(*row).is_some_and(|pr| pr.url == url))
+        });
+        self.list_state.select(selected);
+        Action::None
     }
 
     /// Flips the team-requests setting and refetches with it.
@@ -398,7 +420,7 @@ mod tests {
     use super::*;
     use crate::github::ApiError;
     use crate::test_support::{
-        app, app_with, config, demo_app, fine_grained_env_token, pr, snapshot_of,
+        app, app_with, config, demo_app, fine_grained_env_token, pr, snapshot, snapshot_of,
     };
 
     /// REVIEW holds "a" (newest) and "b"; BUILD holds "c".
@@ -467,6 +489,71 @@ mod tests {
                     pr(1, 0),
                 ]
             );
+        }
+    }
+
+    mod compact_rows {
+        use super::*;
+
+        #[test]
+        fn it_shows_the_labels_once_on_top_and_no_rules() {
+            // Given
+            let app = app_with(&config().compact()).showing(two_groups());
+
+            // When
+            let rows = app.rows();
+
+            // Then
+            let pr = |section, index| Row::Pr { section, index };
+            assert_eq!(
+                rows,
+                vec![
+                    Row::Labels,
+                    Row::Spacer,
+                    Row::Header {
+                        group: Group::Review,
+                        count: 2
+                    },
+                    pr(0, 0),
+                    pr(0, 1),
+                    Row::Spacer,
+                    Row::Header {
+                        group: Group::Build,
+                        count: 1
+                    },
+                    pr(1, 0),
+                ]
+            );
+        }
+
+        #[test]
+        fn it_shows_no_rows_without_prs() {
+            // Given
+            let app = app_with(&config().compact()).showing(snapshot(vec![]));
+
+            // When
+            let rows = app.rows();
+
+            // Then
+            assert_eq!(rows, vec![]);
+        }
+
+        #[test]
+        fn it_switches_layout_with_v_and_keeps_the_selected_pr() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::End);
+
+            // When
+            let action = app.press(KeyCode::Char('v'));
+
+            // Then
+            assert_eq!(action, Action::None);
+            assert!(app.compact);
+            assert_eq!(app.selected_url(), Some("c"));
+            assert!(!app.rows().contains(&Row::Rule {
+                group: Group::Build
+            }));
         }
     }
 

@@ -77,6 +77,7 @@ CI: `✓` passing, `✗` failing, `⟳` running, `·` no checks. Colors come fro
 | `Enter` | Open the PR in your browser; for a review, its "Files changed" page |
 | `r` | Refresh now |
 | `t` | Toggle team review requests |
+| `v` | Toggle the compact layout |
 | `?` | Help |
 | `q`, `Esc`, `Ctrl+C` | Quit |
 
@@ -93,6 +94,10 @@ team_requests = false
 
 # Refresh automatically every this many seconds (at least 30).
 refresh_secs = 120
+
+# Start in the compact layout: column labels once on top, no rule under each group
+# (toggle with v).
+compact = false
 
 # In Rex, let the pane alert you when something needs you.
 notify = true

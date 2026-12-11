@@ -314,6 +314,11 @@ impl Config {
         self.team_requests = true;
         self
     }
+
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
 }
 
 /// A `gh` OAuth token, the most common setup.
