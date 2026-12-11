@@ -1,6 +1,6 @@
 [package]
 name = "gituppa"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Your GitHub pull requests, grouped by what to do next, in your terminal"
 license = "MIT"
