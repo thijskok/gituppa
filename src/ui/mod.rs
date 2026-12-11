@@ -15,7 +15,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::APP_NAME;
 use crate::app::{App, SnapshotOrigin};
 use crate::model::Snapshot;
-use format::relative_age;
+use format::{relative_age, truncate};
 
 /// The label shown in the top border while a refresh runs.
 const REFRESHING: &str = "refreshing";
@@ -59,7 +59,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, now: DateTime<Utc>) {
     frame.render_widget(notices, notice_area);
     draw_body(frame, app, body_area, now);
     frame.render_widget(
-        Paragraph::new(footer_line(footer_area.width)).alignment(Alignment::Right),
+        Paragraph::new(footer_line(app, footer_area.width)).alignment(Alignment::Right),
         footer_area,
     );
 
@@ -162,9 +162,6 @@ fn notice_lines(app: &App) -> Vec<Line<'static>> {
     if let Some(error) = &app.error {
         lines.push((error.clone(), theme::ERROR));
     }
-    if let Some(notice) = &app.notice {
-        lines.push((notice.clone(), theme::WARNING));
-    }
     if let Some(warning) = &app.token_warning {
         lines.push((warning.clone(), theme::WARNING));
     }
@@ -258,8 +255,12 @@ fn search_scope(app: &App, snapshot: &Snapshot) -> String {
     format!("in {}", app.orgs.join(", "))
 }
 
-/// The key hints, with labels when they fit and just the keys when they don't.
-fn footer_line(width: u16) -> Line<'static> {
+/// A local notice, such as "Copied …", until the next key press. Otherwise the key hints,
+/// with labels when they fit and just the keys when they don't.
+fn footer_line(app: &App, width: u16) -> Line<'static> {
+    if let Some(notice) = &app.notice {
+        return Line::styled(truncate(notice, width as usize), theme::WARNING);
+    }
     let labeled = key_hints(true);
     if labeled.width() <= width as usize {
         return labeled;
@@ -590,25 +591,6 @@ mod tests {
         }
 
         #[test]
-        fn it_shows_a_local_notice() {
-            // Given
-            let mut app = review_and_draft_app();
-            app.open_failed("https://x/1");
-
-            // When
-            let screen = render(&mut app, 100, 20);
-
-            // Then
-            assert!(
-                screen
-                    .text()
-                    .contains("Couldn't open browser. URL: https://x/1"),
-                "{}",
-                screen.text()
-            );
-        }
-
-        #[test]
         fn it_collapses_notices_beyond_three_lines() {
             // Given
             let mut app = app().showing(snapshot(vec![]).with_warnings(&["w1", "w2", "w3"]));
@@ -812,6 +794,61 @@ mod tests {
                 "{}",
                 screen.text()
             );
+        }
+
+        #[test]
+        fn it_shows_a_local_notice_in_place_of_the_keys() {
+            // Given
+            let mut app = review_and_draft_app();
+            app.open_failed();
+
+            // When
+            let screen = render(&mut app, 100, 20);
+
+            // Then
+            assert!(
+                screen
+                    .footer()
+                    .contains("Couldn't open browser. Press y to copy the link."),
+                "{}",
+                screen.text()
+            );
+            assert!(!screen.footer().contains("[q]"), "{}", screen.text());
+        }
+
+        #[test]
+        fn it_keeps_the_list_in_place_while_a_notice_shows() {
+            // Given
+            let mut app = review_and_draft_app();
+            let before = render(&mut app, 100, 20).text();
+
+            // When
+            app.open_failed();
+            let after = render(&mut app, 100, 20).text();
+
+            // Then
+            let list = |screen: &str| -> Vec<String> {
+                screen.lines().skip(1).take(14).map(String::from).collect()
+            };
+            assert_eq!(list(&before), list(&after), "{after}");
+        }
+
+        #[test]
+        fn it_cuts_a_long_notice_to_fit() {
+            // Given
+            let mut app = review_and_draft_app();
+            app.notice = Some(format!("Copied https://x/{}", "a".repeat(100)));
+
+            // When
+            let screen = render(&mut app, 50, 12);
+
+            // Then
+            assert!(
+                screen.footer().contains("Copied https://x/aaa"),
+                "{}",
+                screen.text()
+            );
+            assert!(screen.footer().contains('…'), "{}", screen.text());
         }
 
         #[test]

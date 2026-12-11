@@ -197,9 +197,9 @@ impl App {
         self.start_refresh()
     }
 
-    /// Shows the URL that couldn't be opened, so the user can copy it.
-    pub fn open_failed(&mut self, url: &str) {
-        self.notice = Some(format!("Couldn't open browser. URL: {url}"));
+    /// Says the browser couldn't be opened, and how to get the link instead.
+    pub fn open_failed(&mut self) {
+        self.notice = Some("Couldn't open browser. Press y to copy the link.".to_string());
     }
 
     /// The worker thread is gone: say so instead of spinning forever.
@@ -944,12 +944,12 @@ mod tests {
             let mut app = app().showing(two_groups());
 
             // When
-            app.open_failed("https://x/1");
+            app.open_failed();
 
             // Then
             assert_eq!(
                 app.notice.as_deref(),
-                Some("Couldn't open browser. URL: https://x/1")
+                Some("Couldn't open browser. Press y to copy the link.")
             );
             assert_eq!(app.error, None);
         }
@@ -958,7 +958,7 @@ mod tests {
         fn it_clears_the_notice_on_the_next_key_press() {
             // Given
             let mut app = app().showing(two_groups());
-            app.open_failed("https://x/1");
+            app.open_failed();
 
             // When
             app.press(KeyCode::Down);

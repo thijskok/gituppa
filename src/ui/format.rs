@@ -1,6 +1,8 @@
 //! Small text helpers for rendering: CI symbols and relative ages.
 
 use chrono::{DateTime, Utc};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 use crate::model::{Checks, Ci};
 
@@ -40,6 +42,28 @@ pub fn relative_age(then: DateTime<Utc>, now: DateTime<Utc>) -> String {
         return format!("{}d", age.num_days());
     }
     format!("{}mo", age.num_days() / 30)
+}
+
+/// Truncates to `width` display columns, ending with an ellipsis when cut.
+pub fn truncate(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_string();
+    }
+    if width == 0 {
+        return String::new();
+    }
+    let mut truncated = String::new();
+    let mut used = 0;
+    for grapheme in text.graphemes(true) {
+        let grapheme_width = grapheme.width();
+        if used + grapheme_width > width - 1 {
+            break;
+        }
+        truncated.push_str(grapheme);
+        used += grapheme_width;
+    }
+    truncated.push('…');
+    truncated
 }
 
 #[cfg(test)]
@@ -213,6 +237,72 @@ mod tests {
 
             // Then
             assert_eq!(age, "now");
+        }
+    }
+
+    // Tested directly: grapheme edge cases are unreadable through a rendered screen.
+    mod truncation {
+        use super::*;
+
+        #[test]
+        fn it_keeps_text_that_fits() {
+            // Given
+            let text = "abc";
+
+            // When
+            let truncated = truncate(text, 3);
+
+            // Then
+            assert_eq!(truncated, "abc");
+        }
+
+        #[test]
+        fn it_ends_cut_text_with_an_ellipsis() {
+            // Given
+            let text = "abcd";
+
+            // When
+            let truncated = truncate(text, 3);
+
+            // Then
+            assert_eq!(truncated, "ab…");
+        }
+
+        #[test]
+        fn it_counts_wide_characters_as_two_columns() {
+            // Given
+            let text = "ab🚀cd";
+
+            // When
+            let truncated = truncate(text, 4);
+
+            // Then
+            assert_eq!(truncated, "ab…");
+        }
+
+        #[test]
+        fn it_keeps_emoji_with_modifiers_whole() {
+            // Given (✔️ is U+2714 + U+FE0F: one grapheme, two columns)
+            let checkmark = "✔️ done";
+            let family = "👨‍👩‍👧 family";
+
+            // When
+            let truncated = [truncate(checkmark, 3), truncate(family, 4)];
+
+            // Then
+            assert_eq!(truncated, ["✔️…".to_string(), "👨‍👩‍👧 …".to_string()]);
+        }
+
+        #[test]
+        fn it_returns_nothing_for_zero_width() {
+            // Given
+            let text = "abc";
+
+            // When
+            let truncated = truncate(text, 0);
+
+            // Then
+            assert_eq!(truncated, "");
         }
     }
 }

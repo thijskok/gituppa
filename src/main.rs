@@ -249,7 +249,7 @@ fn perform(action: Action, app: &mut App, requests: &Sender<Request>, timer: &mu
     match action {
         Action::Open(url) => {
             if webbrowser::open(&url).is_err() {
-                app.open_failed(&url);
+                app.open_failed();
             }
         }
         Action::Copy(text) => clipboard::copy(&text),
