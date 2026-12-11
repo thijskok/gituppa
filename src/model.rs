@@ -118,10 +118,10 @@ pub enum Reason {
     Conflicts,
     Ready,
     CiRunning,
-    Approved,
+    MergeCheck,
     ReviewPending,
     NoReviewer,
-    Feedback,
+    Commented,
     Reviewed,
 }
 
@@ -129,20 +129,20 @@ impl Reason {
     /// The reason as it reads in the STATUS column.
     pub fn label(self) -> &'static str {
         match self {
-            Reason::ReviewRequested => "review requested",
+            Reason::ReviewRequested => "first review",
             Reason::NewCommits => "new commits",
             Reason::Draft => "draft",
             Reason::CiFailing => "CI failing",
-            Reason::ReReviewPending => "re-review pending",
+            Reason::ReReviewPending => "in re-review",
             Reason::ChangesRequested => "changes requested",
             Reason::Conflicts => "conflicts",
             Reason::Ready => "ready",
             Reason::CiRunning => "CI running",
-            Reason::Approved => "approved",
-            Reason::ReviewPending => "review pending",
+            Reason::MergeCheck => "merge check",
+            Reason::ReviewPending => "in review",
             Reason::NoReviewer => "no reviewer yet",
-            Reason::Feedback => "feedback",
-            Reason::Reviewed => "reviewed",
+            Reason::Commented => "commented",
+            Reason::Reviewed => "you reviewed",
         }
     }
 }
@@ -194,7 +194,7 @@ mod tests {
         let labels = labels(&reasons);
 
         // Then
-        assert_eq!(labels, ["review requested", "new commits"]);
+        assert_eq!(labels, ["first review", "new commits"]);
     }
 
     #[test]
@@ -228,13 +228,13 @@ mod tests {
     #[test]
     fn it_labels_the_reasons_to_build() {
         // Given
-        let reasons = [Reason::Draft, Reason::NoReviewer, Reason::Feedback];
+        let reasons = [Reason::Draft, Reason::NoReviewer, Reason::Commented];
 
         // When
         let labels = labels(&reasons);
 
         // Then
-        assert_eq!(labels, ["draft", "no reviewer yet", "feedback"]);
+        assert_eq!(labels, ["draft", "no reviewer yet", "commented"]);
     }
 
     #[test]
@@ -244,7 +244,7 @@ mod tests {
             Reason::CiRunning,
             Reason::ReviewPending,
             Reason::ReReviewPending,
-            Reason::Approved,
+            Reason::MergeCheck,
             Reason::Reviewed,
         ];
 
@@ -256,10 +256,10 @@ mod tests {
             labels,
             [
                 "CI running",
-                "review pending",
-                "re-review pending",
-                "approved",
-                "reviewed"
+                "in review",
+                "in re-review",
+                "merge check",
+                "you reviewed"
             ]
         );
     }

@@ -64,7 +64,7 @@ fn classify_mine(pr: &Pr) -> (Group, Reason) {
         return (Group::Waiting, Reason::CiRunning);
     }
     if approved {
-        return (Group::Waiting, Reason::Approved);
+        return (Group::Waiting, Reason::MergeCheck);
     }
     if review_pending {
         return (Group::Waiting, Reason::ReviewPending);
@@ -72,7 +72,7 @@ fn classify_mine(pr: &Pr) -> (Group, Reason) {
     if pr.review_count == 0 {
         return (Group::Build, Reason::NoReviewer);
     }
-    (Group::Build, Reason::Feedback)
+    (Group::Build, Reason::Commented)
 }
 
 /// Whether the head commit is newer than your last review of the PR.
@@ -316,7 +316,7 @@ mod tests {
             let placement = classify(&approved);
 
             // Then
-            assert_eq!(placement, (Group::Waiting, Reason::Approved));
+            assert_eq!(placement, (Group::Waiting, Reason::MergeCheck));
         }
 
         #[test]
@@ -344,7 +344,7 @@ mod tests {
         }
 
         #[test]
-        fn it_groups_your_pr_under_build_when_reviews_left_only_feedback() {
+        fn it_groups_your_pr_under_build_when_reviewers_only_commented() {
             // Given
             let commented = pr("a").with_reviews(2);
 
@@ -352,7 +352,7 @@ mod tests {
             let placement = classify(&commented);
 
             // Then
-            assert_eq!(placement, (Group::Build, Reason::Feedback));
+            assert_eq!(placement, (Group::Build, Reason::Commented));
         }
     }
 

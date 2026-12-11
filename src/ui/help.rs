@@ -52,14 +52,14 @@ fn group_lines() -> Vec<Line<'static>> {
         (Group::Merge, &[Ready]),
         (Group::Review, &[ReviewRequested, NewCommits]),
         (Group::Fix, &[CiFailing, ChangesRequested, Conflicts]),
-        (Group::Build, &[Draft, NoReviewer, Feedback]),
+        (Group::Build, &[Draft, NoReviewer, Commented]),
         (
             Group::Waiting,
             &[
                 CiRunning,
                 ReviewPending,
                 ReReviewPending,
-                Approved,
+                MergeCheck,
                 Reviewed,
             ],
         ),
@@ -189,7 +189,7 @@ mod tests {
         // Then
         let text = screen.text();
         assert!(
-            text.contains("AWAITING YOUR REVIEW  review requested, new commits"),
+            text.contains("AWAITING YOUR REVIEW  first review, new commits"),
             "{text}"
         );
         assert!(

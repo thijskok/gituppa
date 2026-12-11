@@ -66,10 +66,10 @@ PRs are grouped by what you do next. Each PR appears once, and the STATUS column
 | Group | Status reasons |
 |---|---|
 | READY TO MERGE | ready |
-| AWAITING YOUR REVIEW | review requested, new commits |
+| AWAITING YOUR REVIEW | first review, new commits |
 | NEEDS FIXING | CI failing, changes requested, conflicts |
-| IN PROGRESS | draft, no reviewer yet, feedback |
-| WAITING ON OTHERS | CI running, review pending, re-review pending, approved, reviewed |
+| IN PROGRESS | draft, no reviewer yet, commented |
+| WAITING ON OTHERS | CI running, in review, in re-review, merge check, you reviewed |
 
 "Your PR" means you opened it or it is assigned to you. Empty groups are hidden.
 

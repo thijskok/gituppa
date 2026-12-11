@@ -538,7 +538,7 @@ mod tests {
             // Then
             for row in rows {
                 assert!(row.contains('✓'), "{row}");
-                assert!(row.contains("re-revi"), "{row}");
+                assert!(row.contains("in re-r"), "{row}");
             }
         }
 
@@ -624,7 +624,7 @@ mod tests {
             // Then
             assert!(columns.title >= MIN_TITLE_WIDTH, "title {}", columns.title);
             assert!(
-                columns.status >= "re-review pending".len(),
+                columns.status >= "in re-review".len(),
                 "status {}",
                 columns.status
             );
