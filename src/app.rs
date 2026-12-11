@@ -49,6 +49,8 @@ pub struct App {
     pub snapshot: Option<Snapshot>,
     pub origin: SnapshotOrigin,
     pub token_source: TokenSource,
+    /// The GitHub Enterprise server, or None for github.com.
+    pub enterprise_host: Option<String>,
     pub token_kind: TokenKind,
     pub token_warning: Option<String>,
     /// Whether searches include review requests sent to your teams.
@@ -82,6 +84,7 @@ impl App {
             snapshot: None,
             origin: SnapshotOrigin::Cache,
             token_source: token.source,
+            enterprise_host: Some(token.host.clone()).filter(|host| host != "github.com"),
             token_kind: token.kind,
             token_warning: limited_token_warning(token),
             team_requests: config.team_requests,

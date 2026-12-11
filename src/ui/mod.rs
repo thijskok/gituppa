@@ -77,28 +77,43 @@ fn status_room(frame_width: u16, app_name_title: &str) -> usize {
     (frame_width as usize).saturating_sub(taken)
 }
 
-/// Login, org count, token source and freshness for the top border.
+/// Login (with the server on GitHub Enterprise), org count, token source and freshness for
+/// the top border.
 ///
-/// Drops parts (token source first) until it fits in `max_width` columns. A freshness
+/// Drops parts (token source first, the server last) until it fits in `max_width` columns. A freshness
 /// narrower than `FRESHNESS_WIDTH` leaves border filler, so a refresh shifts nothing.
 fn status(app: &App, now: DateTime<Utc>, max_width: usize) -> Status {
     let via = format!("via {}", app.token_source);
     let Some(snapshot) = &app.snapshot else {
-        let text = if via.width() > max_width {
-            String::new()
-        } else {
-            via
-        };
+        let with_host = app
+            .enterprise_host
+            .as_ref()
+            .map(|host| format!("{host} · {via}"));
+        let text = [with_host, Some(via)]
+            .into_iter()
+            .flatten()
+            .find(|text| text.width() <= max_width)
+            .unwrap_or_default();
         return Status { text, filler: 0 };
     };
     let freshness = freshness(app, snapshot, now);
     let filler = FRESHNESS_WIDTH.saturating_sub(freshness.width());
     let login = snapshot.login.as_str();
+    let account = match &app.enterprise_host {
+        Some(host) => format!("{login}@{host}"),
+        None => login.to_string(),
+    };
     let orgs = org_count_label(app, snapshot.org_count);
     // From most to least informative; freshness always stays.
     let candidates = [
-        vec![login, orgs.as_str(), via.as_str(), freshness.as_str()],
-        vec![login, orgs.as_str(), freshness.as_str()],
+        vec![
+            account.as_str(),
+            orgs.as_str(),
+            via.as_str(),
+            freshness.as_str(),
+        ],
+        vec![account.as_str(), orgs.as_str(), freshness.as_str()],
+        vec![account.as_str(), freshness.as_str()],
         vec![login, freshness.as_str()],
         vec![freshness.as_str()],
     ];
@@ -294,7 +309,9 @@ fn key_hints(with_labels: bool) -> Line<'static> {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::{app, app_with, config, render, review_and_draft_app, snapshot};
+    use crate::test_support::{
+        app, app_with, config, enterprise_app, render, review_and_draft_app, snapshot,
+    };
     use ratatui::style::Color;
 
     const LONG_ERROR: &str =
@@ -348,6 +365,56 @@ mod tests {
                 screen
                     .top_border()
                     .contains("tkok · 4 orgs · via gh · ↻ just now"),
+                "{}",
+                screen.text()
+            );
+        }
+
+        #[test]
+        fn it_names_the_enterprise_server_after_the_login() {
+            // Given
+            let mut app = enterprise_app().showing(snapshot(vec![]));
+
+            // When
+            let screen = render(&mut app, 100, 20);
+
+            // Then
+            assert!(
+                screen
+                    .top_border()
+                    .contains("tkok@github.acme.com · 4 orgs · via gh · ↻ just now"),
+                "{}",
+                screen.text()
+            );
+        }
+
+        #[test]
+        fn it_names_the_enterprise_server_before_the_first_fetch() {
+            // Given
+            let mut app = enterprise_app();
+
+            // When
+            let screen = render(&mut app, 100, 20);
+
+            // Then
+            assert!(
+                screen.top_border().contains("github.acme.com · via gh"),
+                "{}",
+                screen.text()
+            );
+        }
+
+        #[test]
+        fn it_drops_the_server_before_the_login_when_space_runs_out() {
+            // Given
+            let mut app = enterprise_app().showing(snapshot(vec![]));
+
+            // When
+            let screen = render(&mut app, 40, 10);
+
+            // Then
+            assert!(
+                screen.top_border().contains("tkok · ↻ just now"),
                 "{}",
                 screen.text()
             );

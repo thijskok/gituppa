@@ -256,6 +256,15 @@ pub fn demo_app() -> App {
     App::new(&crate::demo::token(), &Config::default())
 }
 
+/// An app talking to the GitHub Enterprise server github.acme.com, with a `gh` token.
+pub fn enterprise_app() -> App {
+    let token = Token {
+        host: "github.acme.com".into(),
+        ..gh_token()
+    };
+    App::new(&token, &Config::default())
+}
+
 /// An app with the given config and a `gh` token.
 pub fn app_with(config: &Config) -> App {
     App::new(&gh_token(), config)
