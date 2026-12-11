@@ -6,7 +6,7 @@ use ratatui::widgets::ListState;
 use crate::APP_NAME;
 use crate::auth::{Token, TokenKind, TokenSource, limited_token_warning};
 use crate::config::Config;
-use crate::model::{Group, Pr, Snapshot};
+use crate::model::{Group, Pr, Reason, Snapshot};
 use crate::worker::Event;
 
 /// One line of the list. Only `Pr` rows are selectable; the rest frame each group.
@@ -306,20 +306,23 @@ impl App {
         Action::None
     }
 
-    /// What Enter opens: the "files changed" page when you're asked to review, since reading
-    /// the diff is the next step, and the PR's main page otherwise.
+    /// What Enter opens: the page with the next step on it. That is the "files changed" page
+    /// when you're asked to review, the checks page when CI fails, and the PR's main page
+    /// otherwise.
     fn link_to_open(&self) -> Option<String> {
         let row = *self.rows().get(self.list_state.selected()?)?;
         let Row::Pr { section, index } = row else {
             return None;
         };
         let section = self.snapshot.as_ref()?.sections.get(section)?;
-        let pr = &section.entries.get(index)?.pr;
-        let link = match section.group {
-            Group::Review => &pr.review_url,
-            Group::Fix | Group::Merge | Group::Build | Group::Waiting => &pr.url,
+        let entry = section.entries.get(index)?;
+        let pr = &entry.pr;
+        let link = match (section.group, entry.reason) {
+            (Group::Review, _) => pr.review_url.clone(),
+            (_, Reason::CiFailing) => format!("{}/checks", pr.url),
+            _ => pr.url.clone(),
         };
-        Some(link.clone())
+        Some(link)
     }
 
     /// Switches between the regular and the compact layout, keeping the same PR selected.
@@ -870,6 +873,18 @@ mod tests {
 
             // Then
             assert_eq!(action, Action::Open("c".into()));
+        }
+
+        #[test]
+        fn it_can_open_the_checks_page_of_a_pr_with_failing_ci() {
+            // Given
+            let mut app = app().showing(snapshot_of(vec![pr("d").failing_ci()]));
+
+            // When
+            let action = app.press(KeyCode::Enter);
+
+            // Then
+            assert_eq!(action, Action::Open("d/checks".into()));
         }
 
         #[test]
