@@ -19,8 +19,8 @@ pub const TEMPLATE: &str = r#"# GitUppa configuration. Remove the # in front of 
 # Refresh automatically every this many seconds (at least 30).
 # refresh_secs = 120
 
-# In Rex, let the pane alert (beep) when something needs you.
-# beep = true
+# In Rex, let the pane alert you when something needs you.
+# notify = true
 "#;
 
 /// The user's settings, with defaults for every key the file leaves out.
@@ -34,7 +34,7 @@ pub struct Config {
     /// Seconds between automatic refreshes. The name is the config file's key.
     pub refresh_secs: u64,
     /// Whether Rex may alert when something needs you.
-    pub beep: bool,
+    pub notify: bool,
 }
 
 impl Default for Config {
@@ -43,7 +43,7 @@ impl Default for Config {
             orgs: Vec::new(),
             team_requests: false,
             refresh_secs: 120,
-            beep: true,
+            notify: true,
         }
     }
 }
@@ -128,7 +128,7 @@ mod tests {
                 orgs = ["acme", "tkok"]
                 team_requests = true
                 refresh_secs = 300
-                beep = false
+                notify = false
             "#;
 
             // When
@@ -138,7 +138,7 @@ mod tests {
             assert_eq!(config.orgs, vec!["acme", "tkok"]);
             assert!(config.team_requests);
             assert_eq!(config.refresh_interval(), Duration::from_secs(300));
-            assert!(!config.beep);
+            assert!(!config.notify);
         }
 
         #[test]
@@ -214,14 +214,14 @@ mod tests {
             let path = write_file(
                 &temporary_directory("config-existing"),
                 "config.toml",
-                "beep = false",
+                "notify = false",
             );
 
             // When
             let config = load(&path).unwrap();
 
             // Then
-            assert!(!config.beep);
+            assert!(!config.notify);
         }
 
         #[test]
@@ -259,7 +259,7 @@ mod tests {
             // Given
             use std::os::unix::fs::PermissionsExt;
             let directory = temporary_directory("config-locked");
-            let path = write_file(&directory, "config.toml", "beep = false");
+            let path = write_file(&directory, "config.toml", "notify = false");
             fs::set_permissions(&directory, fs::Permissions::from_mode(0o000)).unwrap();
             if fs::read_dir(&directory).is_ok() {
                 // Running as root, which ignores permissions: nothing to test here.

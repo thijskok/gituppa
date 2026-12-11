@@ -18,7 +18,7 @@ const POP_TITLE: &str = "\x1b[23;0t";
 pub struct TerminalStatus {
     in_rex: bool,
     /// When false, never report `blocked`, so Rex has nothing to alert on.
-    beep: bool,
+    notify: bool,
     /// The last title written, if any.
     title: Option<String>,
     /// The last Rex status written, if any.
@@ -27,10 +27,10 @@ pub struct TerminalStatus {
 
 impl TerminalStatus {
     /// A status that has written nothing yet. `in_rex` turns on the Rex status.
-    pub fn new(in_rex: bool, beep: bool) -> TerminalStatus {
+    pub fn new(in_rex: bool, notify: bool) -> TerminalStatus {
         TerminalStatus {
             in_rex,
-            beep,
+            notify,
             title: None,
             status: None,
         }
@@ -64,7 +64,7 @@ impl TerminalStatus {
 
     /// Writes the Rex status when it changed.
     fn update_rex_status(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
-        let status = self.apply_beep_setting(rex_status(app));
+        let status = self.apply_notify_setting(rex_status(app));
         if self.status.as_ref() == Some(&status) {
             return Ok(());
         }
@@ -73,9 +73,9 @@ impl TerminalStatus {
         Ok(())
     }
 
-    /// Reports `blocked` as `idle` when beeping is off, so Rex has nothing to alert on.
-    fn apply_beep_setting(&self, mut status: RexStatus) -> RexStatus {
-        if self.beep || status.state != RexState::Blocked {
+    /// Reports `blocked` as `idle` when notifying is off, so Rex has nothing to alert on.
+    fn apply_notify_setting(&self, mut status: RexStatus) -> RexStatus {
+        if self.notify || status.state != RexState::Blocked {
             return status;
         }
         status.state = RexState::Idle;
@@ -367,7 +367,7 @@ mod tests {
         }
 
         #[test]
-        fn it_does_not_report_blocked_when_beep_is_off() {
+        fn it_does_not_report_blocked_when_notify_is_off() {
             // Given
             let mut status = TerminalStatus::new(true, false);
 

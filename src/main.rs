@@ -59,7 +59,7 @@ fn main() -> ExitCode {
         };
         let mut app = App::new(&demo::token(), &config);
         let (requests, events) = demo::spawn();
-        return run_terminal(&mut app, config.beep, false, &requests, &events);
+        return run_terminal(&mut app, config.notify, false, &requests, &events);
     }
 
     let mut config = match load_config() {
@@ -84,20 +84,20 @@ fn main() -> ExitCode {
 
     let (requests, events) = worker::spawn(token.clone(), cache_path);
     let in_rex = std::env::var_os("REX_BLOCK").is_some_and(|value| !value.is_empty());
-    run_terminal(&mut app, config.beep, in_rex, &requests, &events)
+    run_terminal(&mut app, config.notify, in_rex, &requests, &events)
 }
 
 /// Takes over the terminal, runs the UI until the user quits, and gives the terminal back.
 ///
-/// `in_rex` turns on Rex's program status; demo mode leaves it off so it never beeps.
+/// `in_rex` turns on Rex's program status; demo mode leaves it off so it never alerts.
 fn run_terminal(
     app: &mut App,
-    beep: bool,
+    notify: bool,
     in_rex: bool,
     requests: &Sender<Request>,
     events: &Receiver<Event>,
 ) -> ExitCode {
-    let mut status = TerminalStatus::new(in_rex, beep);
+    let mut status = TerminalStatus::new(in_rex, notify);
     let stop = quit_on_signals();
     let mut terminal = ratatui::init();
     restore_title_on_panic(in_rex);

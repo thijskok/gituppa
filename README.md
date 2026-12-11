@@ -94,8 +94,8 @@ team_requests = false
 # Refresh automatically every this many seconds (at least 30).
 refresh_secs = 120
 
-# In Rex, let the pane alert (beep) when something needs you.
-beep = true
+# In Rex, let the pane alert you when something needs you.
+notify = true
 ```
 
 `--team-requests` turns team requests on regardless of the file. A typo in a setting name stops GitUppa with a message naming it, rather than being ignored.
