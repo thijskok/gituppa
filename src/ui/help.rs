@@ -171,9 +171,7 @@ mod tests {
             screen.text()
         );
         assert!(
-            screen
-                .text()
-                .contains("Open in browser"),
+            screen.text().contains("Open in browser"),
             "{}",
             screen.text()
         );
