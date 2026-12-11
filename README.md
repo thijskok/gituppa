@@ -75,6 +75,7 @@ CI: `✓` passing, `✗` failing, `·` no checks. While CI runs it shows how man
 | `↑` `↓` / `k` `j` | Move |
 | `PgUp` `PgDn`, `Home` `End` | Jump |
 | `Enter` | Open the PR in your browser: for a review its "Files changed" page, for failing CI its "Checks" page |
+| `y` | Copy the PR's link, also over SSH where the terminal supports it |
 | `r` | Refresh now |
 | `t` | Toggle team review requests |
 | `v` | Toggle the compact layout |

@@ -1,6 +1,7 @@
 mod app;
 mod auth;
 mod cache;
+mod clipboard;
 mod config;
 mod demo;
 mod github;
@@ -251,6 +252,7 @@ fn perform(action: Action, app: &mut App, requests: &Sender<Request>, timer: &mu
                 app.open_failed(&url);
             }
         }
+        Action::Copy(text) => clipboard::copy(&text),
         Action::Refresh => send_refresh(requests, app, timer),
         Action::Quit | Action::None => {}
     }

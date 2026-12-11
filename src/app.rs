@@ -27,6 +27,8 @@ pub enum Action {
     Quit,
     /// Open this URL in the browser.
     Open(String),
+    /// Put this text on the clipboard.
+    Copy(String),
     Refresh,
 }
 
@@ -234,6 +236,7 @@ impl App {
             KeyCode::Home => self.jump(isize::MIN),
             KeyCode::End => self.jump(isize::MAX),
             KeyCode::Enter => self.open_selected(),
+            KeyCode::Char('y') => self.copy_selected(),
             KeyCode::Char('r') if self.start_refresh() => Action::Refresh,
             KeyCode::Char('t') => self.toggle_team_requests(),
             KeyCode::Char('v') => self.toggle_compact(),
@@ -304,6 +307,16 @@ impl App {
         }
         self.notice = Some(format!("Demo mode: would open {link}"));
         Action::None
+    }
+
+    /// Copies the selected PR's link, and says so: whether the clipboard took it depends on
+    /// the terminal.
+    fn copy_selected(&mut self) -> Action {
+        let Some(url) = self.selected_pr().map(|pr| pr.url.clone()) else {
+            return Action::None;
+        };
+        self.notice = Some(format!("Copied {url}"));
+        Action::Copy(url)
     }
 
     /// What Enter opens: the page with the next step on it. That is the "files changed" page
@@ -885,6 +898,32 @@ mod tests {
 
             // Then
             assert_eq!(action, Action::Open("d/checks".into()));
+        }
+
+        #[test]
+        fn it_copies_the_link_to_the_selected_pr() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            let action = app.press(KeyCode::Char('y'));
+
+            // Then
+            assert_eq!(action, Action::Copy("a".into()));
+            assert_eq!(app.notice.as_deref(), Some("Copied a"));
+        }
+
+        #[test]
+        fn it_copies_nothing_when_the_list_is_empty() {
+            // Given
+            let mut app = app().showing(snapshot_of(vec![]));
+
+            // When
+            let action = app.press(KeyCode::Char('y'));
+
+            // Then
+            assert_eq!(action, Action::None);
+            assert_eq!(app.notice, None);
         }
 
         #[test]
