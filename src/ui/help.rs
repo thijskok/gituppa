@@ -32,7 +32,7 @@ fn help_lines(app: &App) -> Vec<Line<'static>> {
         Line::from("  ↑ ↓  j k       Move"),
         Line::from("  PgUp PgDn      Jump a page"),
         Line::from("  Home End       First / last"),
-        Line::from("  Enter          Open in browser (REVIEW: files changed)"),
+        Line::from("  Enter          Open in browser"),
         Line::from("  r              Refresh now"),
         Line::from("  t              Toggle team review requests"),
         Line::from("  v              Toggle the compact layout"),
@@ -173,7 +173,7 @@ mod tests {
         assert!(
             screen
                 .text()
-                .contains("Open in browser (REVIEW: files changed)"),
+                .contains("Open in browser"),
             "{}",
             screen.text()
         );
