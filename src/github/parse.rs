@@ -133,6 +133,7 @@ impl PrNode {
         let my_last_review_at = self.my_last_review_at();
         Pr {
             review_url: format!("{}/files", self.url),
+            checks_url: format!("{}/checks", self.url),
             url: self.url,
             repo: self.repository.name_with_owner,
             number: self.number,
@@ -671,6 +672,19 @@ mod tests {
             // Then
             let pr = prs_from(&fetched, Source::ReviewRequested)[0];
             assert_eq!(pr.review_url, "https://github.com/acme/api/pull/812/files");
+        }
+
+        #[test]
+        fn it_links_to_the_checks_page_for_fixing_ci() {
+            // Given
+            let body = fixture("search_ok.json");
+
+            // When
+            let fetched = parse_prs(&body).unwrap();
+
+            // Then
+            let pr = prs_from(&fetched, Source::ReviewRequested)[0];
+            assert_eq!(pr.checks_url, "https://github.com/acme/api/pull/812/checks");
         }
 
         #[test]

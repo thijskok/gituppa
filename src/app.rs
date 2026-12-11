@@ -334,7 +334,7 @@ impl App {
         let pr = &entry.pr;
         let link = match (section.group, entry.reason) {
             (Group::Review, _) => pr.review_url.clone(),
-            (_, Reason::CiFailing) => format!("{}/checks", pr.url),
+            (_, Reason::CiFailing) => pr.checks_url.clone(),
             _ => pr.url.clone(),
         };
         Some(link)

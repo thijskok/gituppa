@@ -81,6 +81,8 @@ pub struct Pr {
     pub url: String,
     /// Where to review it: the PR's "files changed" page.
     pub review_url: String,
+    /// Where to see why CI fails: the PR's checks page.
+    pub checks_url: String,
     /// "owner/name".
     pub repo: String,
     pub number: u64,

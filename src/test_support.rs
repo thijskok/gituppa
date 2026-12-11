@@ -35,6 +35,7 @@ pub fn pr(url: &str) -> Pr {
     Pr {
         url: url.to_string(),
         review_url: format!("{url}/files"),
+        checks_url: format!("{url}/checks"),
         repo: "acme/api".into(),
         number: 1,
         title: format!("PR {url}"),

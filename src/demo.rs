@@ -233,6 +233,7 @@ fn pr(repo: &str, number: u64, title: &str, author: &str, updated_at: DateTime<U
     let url = format!("https://github.com/{repo}/pull/{number}");
     Pr {
         review_url: format!("{url}/files"),
+        checks_url: format!("{url}/checks"),
         url,
         repo: repo.to_string(),
         number,
