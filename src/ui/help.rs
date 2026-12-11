@@ -117,23 +117,12 @@ fn popup_area(area: Rect, longest_line: u16, paragraph: &Paragraph) -> Rect {
 
 #[cfg(test)]
 mod tests {
-    use crate::app::App;
-    use crate::model::Group;
-    use crate::test_support::{app, pr, render, section, snapshot};
-
-    fn app_with_help_open() -> App {
-        app()
-            .showing(snapshot(vec![section(
-                Group::Review,
-                vec![pr("https://x/1")],
-            )]))
-            .with_help_open()
-    }
+    use crate::test_support::{app, render, review_and_draft_app, snapshot};
 
     #[test]
     fn it_opens_a_popup_named_after_the_app() {
         // Given
-        let mut app = app_with_help_open();
+        let mut app = review_and_draft_app().with_help_open();
 
         // When
         let screen = render(&mut app, 100, 40);
@@ -145,7 +134,7 @@ mod tests {
     #[test]
     fn it_shows_the_version_on_the_popup_border() {
         // Given
-        let mut app = app_with_help_open();
+        let mut app = review_and_draft_app().with_help_open();
 
         // When
         let screen = render(&mut app, 100, 40);
@@ -159,7 +148,7 @@ mod tests {
     #[test]
     fn it_lists_the_keys() {
         // Given
-        let mut app = app_with_help_open();
+        let mut app = review_and_draft_app().with_help_open();
 
         // When
         let screen = render(&mut app, 100, 40);
@@ -180,7 +169,7 @@ mod tests {
     #[test]
     fn it_explains_each_group_with_its_reasons() {
         // Given
-        let mut app = app_with_help_open();
+        let mut app = review_and_draft_app().with_help_open();
 
         // When
         let screen = render(&mut app, 120, 40);

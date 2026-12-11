@@ -689,7 +689,7 @@ mod tests {
             let app = app_with(&config().with_orgs(&["acme"]));
 
             // When
-            let app = app.with_cached(snapshot_of(vec![pr_in("acme/api"), pr_in("globex/web")]));
+            let app = app.showing_cached(snapshot_of(vec![pr_in("acme/api"), pr_in("globex/web")]));
 
             // Then
             assert_eq!(urls(&app), vec!["acme/api"]);
@@ -1170,7 +1170,7 @@ mod tests {
         #[test]
         fn it_drops_a_cached_snapshot_of_another_account() {
             // Given
-            let mut app = app().with_cached(two_groups());
+            let mut app = app().showing_cached(two_groups());
 
             // When
             app.apply_event(Event::Viewer("someone-else".into()));
@@ -1183,7 +1183,7 @@ mod tests {
         #[test]
         fn it_keeps_a_cached_snapshot_of_the_same_account() {
             // Given
-            let mut app = app().with_cached(two_groups());
+            let mut app = app().showing_cached(two_groups());
 
             // When
             app.apply_event(Event::Viewer("tkok".into()));

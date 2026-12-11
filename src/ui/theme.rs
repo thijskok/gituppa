@@ -25,9 +25,9 @@ pub const SPINNER: Style = Style::new().fg(Color::Magenta);
 /// The color that marks a group throughout the list.
 pub fn group_color(group: Group) -> Color {
     match group {
+        Group::Merge => Color::Green,
         Group::Review => Color::Yellow,
         Group::Fix => Color::Red,
-        Group::Merge => Color::Green,
         Group::Build => Color::Blue,
         Group::Waiting => Color::Magenta,
     }
@@ -52,7 +52,7 @@ pub fn group_text(group: Group) -> Style {
     Style::new().fg(group_color(group))
 }
 
-/// The CI symbol, colored by result.
+/// The CI column, colored by result.
 pub fn ci_style(ci: Ci) -> Style {
     let color = match ci {
         Ci::Success => Color::Green,

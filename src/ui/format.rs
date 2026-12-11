@@ -48,160 +48,171 @@ mod tests {
     use crate::test_support::now;
     use chrono::Duration;
 
-    fn age_of(elapsed: Duration) -> String {
-        relative_age(now() - elapsed, now())
+    mod ci {
+        use super::*;
+
+        #[test]
+        fn it_shows_a_check_mark_for_passing_ci() {
+            // Given
+            let ci = Ci::Success;
+
+            // When
+            let symbol = ci_symbol(ci);
+
+            // Then
+            assert_eq!(symbol, "✓");
+        }
+
+        #[test]
+        fn it_shows_a_cross_for_failing_ci() {
+            // Given
+            let ci = Ci::Failure;
+
+            // When
+            let symbol = ci_symbol(ci);
+
+            // Then
+            assert_eq!(symbol, "✗");
+        }
+
+        #[test]
+        fn it_shows_a_circle_arrow_for_running_ci() {
+            // Given
+            let ci = Ci::Pending;
+
+            // When
+            let symbol = ci_symbol(ci);
+
+            // Then
+            assert_eq!(symbol, "⟳");
+        }
+
+        #[test]
+        fn it_shows_a_dot_without_ci() {
+            // Given
+            let ci = Ci::None;
+
+            // When
+            let symbol = ci_symbol(ci);
+
+            // Then
+            assert_eq!(symbol, "·");
+        }
+
+        #[test]
+        fn it_counts_finished_checks_while_ci_runs() {
+            // Given
+            let checks = Some(Checks { done: 4, total: 7 });
+
+            // When
+            let text = ci_text(Ci::Pending, checks);
+
+            // Then
+            assert_eq!(text, "4/7");
+        }
+
+        #[test]
+        fn it_shows_the_symbol_once_ci_has_finished() {
+            // Given
+            let checks = Some(Checks { done: 7, total: 7 });
+
+            // When
+            let text = ci_text(Ci::Failure, checks);
+
+            // Then
+            assert_eq!(text, "✗");
+        }
+
+        #[test]
+        fn it_shows_the_running_symbol_without_a_check_count() {
+            // Given
+            let checks = None;
+
+            // When
+            let text = ci_text(Ci::Pending, checks);
+
+            // Then
+            assert_eq!(text, "⟳");
+        }
     }
 
-    #[test]
-    fn it_says_now_under_a_minute() {
-        // Given
-        let elapsed = Duration::seconds(30);
+    mod relative_age {
+        use super::*;
 
-        // When
-        let age = age_of(elapsed);
+        fn age_of(elapsed: Duration) -> String {
+            relative_age(now() - elapsed, now())
+        }
 
-        // Then
-        assert_eq!(age, "now");
-    }
+        #[test]
+        fn it_says_now_under_a_minute() {
+            // Given
+            let elapsed = Duration::seconds(30);
 
-    #[test]
-    fn it_shows_minutes_under_an_hour() {
-        // Given
-        let elapsed = Duration::minutes(5);
+            // When
+            let age = age_of(elapsed);
 
-        // When
-        let age = age_of(elapsed);
+            // Then
+            assert_eq!(age, "now");
+        }
 
-        // Then
-        assert_eq!(age, "5m");
-    }
+        #[test]
+        fn it_shows_minutes_under_an_hour() {
+            // Given
+            let elapsed = Duration::minutes(5);
 
-    #[test]
-    fn it_shows_hours_under_a_day() {
-        // Given
-        let elapsed = Duration::hours(2);
+            // When
+            let age = age_of(elapsed);
 
-        // When
-        let age = age_of(elapsed);
+            // Then
+            assert_eq!(age, "5m");
+        }
 
-        // Then
-        assert_eq!(age, "2h");
-    }
+        #[test]
+        fn it_shows_hours_under_a_day() {
+            // Given
+            let elapsed = Duration::hours(2);
 
-    #[test]
-    fn it_shows_days_under_a_month() {
-        // Given
-        let elapsed = Duration::days(1);
+            // When
+            let age = age_of(elapsed);
 
-        // When
-        let age = age_of(elapsed);
+            // Then
+            assert_eq!(age, "2h");
+        }
 
-        // Then
-        assert_eq!(age, "1d");
-    }
+        #[test]
+        fn it_shows_days_under_a_month() {
+            // Given
+            let elapsed = Duration::days(1);
 
-    #[test]
-    fn it_shows_months_after_thirty_days() {
-        // Given
-        let elapsed = Duration::days(45);
+            // When
+            let age = age_of(elapsed);
 
-        // When
-        let age = age_of(elapsed);
+            // Then
+            assert_eq!(age, "1d");
+        }
 
-        // Then
-        assert_eq!(age, "1mo");
-    }
+        #[test]
+        fn it_shows_months_after_thirty_days() {
+            // Given
+            let elapsed = Duration::days(45);
 
-    #[test]
-    fn it_says_now_for_a_time_in_the_future() {
-        // Given (clock skew between this machine and GitHub)
-        let elapsed = -Duration::minutes(3);
+            // When
+            let age = age_of(elapsed);
 
-        // When
-        let age = age_of(elapsed);
+            // Then
+            assert_eq!(age, "1mo");
+        }
 
-        // Then
-        assert_eq!(age, "now");
-    }
+        #[test]
+        fn it_says_now_for_a_time_in_the_future() {
+            // Given (clock skew between this machine and GitHub)
+            let elapsed = -Duration::minutes(3);
 
-    #[test]
-    fn it_shows_a_check_mark_for_passing_ci() {
-        // Given
-        let ci = Ci::Success;
+            // When
+            let age = age_of(elapsed);
 
-        // When
-        let symbol = ci_symbol(ci);
-
-        // Then
-        assert_eq!(symbol, "✓");
-    }
-
-    #[test]
-    fn it_shows_a_cross_for_failing_ci() {
-        // Given
-        let ci = Ci::Failure;
-
-        // When
-        let symbol = ci_symbol(ci);
-
-        // Then
-        assert_eq!(symbol, "✗");
-    }
-
-    #[test]
-    fn it_shows_a_circle_arrow_for_running_ci() {
-        // Given
-        let ci = Ci::Pending;
-
-        // When
-        let symbol = ci_symbol(ci);
-
-        // Then
-        assert_eq!(symbol, "⟳");
-    }
-
-    #[test]
-    fn it_counts_finished_checks_while_ci_runs() {
-        // Given
-        let checks = Some(Checks { done: 4, total: 7 });
-
-        // When
-        let text = ci_text(Ci::Pending, checks);
-
-        // Then
-        assert_eq!(text, "4/7");
-    }
-
-    #[test]
-    fn it_shows_the_symbol_once_ci_has_finished() {
-        // Given
-        let checks = Some(Checks { done: 7, total: 7 });
-
-        // When
-        let text = ci_text(Ci::Failure, checks);
-
-        // Then
-        assert_eq!(text, "✗");
-    }
-
-    #[test]
-    fn it_shows_the_running_symbol_without_a_check_count() {
-        // When
-        let text = ci_text(Ci::Pending, None);
-
-        // Then
-        assert_eq!(text, "⟳");
-    }
-
-    #[test]
-    fn it_shows_a_dot_without_ci() {
-        // Given
-        let ci = Ci::None;
-
-        // When
-        let symbol = ci_symbol(ci);
-
-        // Then
-        assert_eq!(symbol, "·");
+            // Then
+            assert_eq!(age, "now");
+        }
     }
 }

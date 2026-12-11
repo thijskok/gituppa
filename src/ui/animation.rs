@@ -54,7 +54,6 @@ mod tests {
     use super::*;
     use crate::test_support::now;
     use chrono::Duration;
-    use ratatui::style::Color;
 
     fn after(milliseconds: i64) -> DateTime<Utc> {
         now() + Duration::milliseconds(milliseconds)

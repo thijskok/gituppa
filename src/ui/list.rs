@@ -21,19 +21,18 @@ const MIN_REPO_WIDTH: usize = 12;
 const MIN_STATUS_WIDTH: usize = 8;
 const MAX_REPO_WIDTH: usize = 24;
 const MAX_AUTHOR_WIDTH: usize = 14;
-/// The CI column is at least this wide, so the label fits.
-const CI_WIDTH: usize = 2;
 const AGE_WIDTH: usize = 4;
 const REPO_LABEL: &str = "REPO";
 const PR_LABEL: &str = "PR";
 const AUTHOR_LABEL: &str = "AUTHOR";
+const CI_LABEL: &str = "CI";
 const STATUS_LABEL: &str = "STATUS";
 const LABELS: [&str; 7] = [
     REPO_LABEL,
     PR_LABEL,
     "TITLE",
     AUTHOR_LABEL,
-    "CI",
+    CI_LABEL,
     "AGE",
     STATUS_LABEL,
 ];
@@ -78,6 +77,69 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect, now: DateTime<U
     frame.render_stateful_widget(list, area, &mut app.list_state);
 }
 
+/// A group's header row: its title and how many PRs it holds.
+fn header_item(group: Group, count: usize) -> ListItem<'static> {
+    ListItem::new(Line::from(vec![
+        Span::styled(group.title(), theme::group_heading(group)),
+        Span::raw(format!(" ({count})")),
+    ]))
+}
+
+/// One PR's row, dimmed when it's a draft.
+fn pr_item(
+    entry: &Entry,
+    group: Group,
+    columns: &Columns,
+    now: DateTime<Utc>,
+) -> ListItem<'static> {
+    let pr = &entry.pr;
+    let line = columns.line([
+        (pr.repo.clone(), theme::REPO),
+        (format!("#{}", pr.number), theme::NUMBER),
+        (pr.title.clone(), theme::TITLE),
+        (pr.author.clone(), theme::AUTHOR),
+        (ci_text(pr.ci, pr.checks), theme::ci_style(pr.ci)),
+        (
+            format!("{:>3}", relative_age(pr.updated_at, now)),
+            Style::new(),
+        ),
+        (entry.reason.label().to_string(), theme::group_text(group)),
+    ]);
+    let item = ListItem::new(line);
+    if pr.is_draft {
+        item.style(theme::DRAFT)
+    } else {
+        item
+    }
+}
+
+/// The list only scrolls far enough to show the selected row. When that is the first PR of
+/// a group, scroll a little further so the group's header, rule and labels show too, and for
+/// the first group everything above it, such as the compact layout's labels.
+fn keep_group_heading_visible(app: &mut App) {
+    let Some(selected) = app.list_state.selected() else {
+        return;
+    };
+    let rows = app.rows();
+    let Some(Row::Pr { index: 0, .. }) = rows.get(selected).copied() else {
+        return;
+    };
+    let above = &rows[..selected];
+    let is_first_pr = !above.iter().any(|row| matches!(row, Row::Pr { .. }));
+    let heading_row = if is_first_pr {
+        0
+    } else {
+        let heading_rows = above
+            .iter()
+            .rev()
+            .take_while(|row| matches!(row, Row::Header { .. } | Row::Rule { .. } | Row::Labels))
+            .count();
+        selected - heading_rows
+    };
+    let offset = app.list_state.offset_mut();
+    *offset = (*offset).min(heading_row);
+}
+
 /// Column widths shared by the label row and every PR row, so they line up.
 struct Columns {
     repo: usize,
@@ -104,49 +166,19 @@ impl Columns {
         columns
     }
 
-    /// Lays out one row's cells, each fitted to its column.
-    ///
-    /// The cells are repo, PR, title, author, CI, age and status. Cells of dropped columns
-    /// are skipped.
-    fn line(&self, cells: [(String, Style); 7]) -> Line<'static> {
-        let [repo, number, title, author, ci, age, status] = cells;
-        let mut placed = vec![
-            (repo, self.repo),
-            (number, self.number),
-            (title, self.title),
-        ];
-        if let Some(width) = self.author {
-            placed.push((author, width));
-        }
-        placed.push((ci, self.ci));
-        if let Some(width) = self.age {
-            placed.push((age, width));
-        }
-        placed.push((status, self.status));
-
-        let mut spans = Vec::new();
-        for (position, ((text, style), width)) in placed.into_iter().enumerate() {
-            if position > 0 {
-                spans.push(Span::raw(" ".repeat(self.gap)));
-            }
-            spans.push(Span::styled(fit(&text, width), style));
-        }
-        Line::from(spans)
-    }
-
     /// The widest value of each column (at least its label), within the column maximums.
     /// The title width is still unknown.
     fn measure<'a>(entries: impl Iterator<Item = &'a Entry>) -> Columns {
         let mut repo = REPO_LABEL.width();
         let mut number = PR_LABEL.width();
         let mut author = AUTHOR_LABEL.width();
+        let mut ci = CI_LABEL.width();
         let mut status = STATUS_LABEL.width();
-        let mut ci = CI_WIDTH;
         for Entry { pr, reason } in entries {
-            ci = ci.max(ci_text(pr.ci, pr.checks).width());
             repo = repo.max(pr.repo.width());
             number = number.max(format!("#{}", pr.number).width());
             author = author.max(pr.author.width());
+            ci = ci.max(ci_text(pr.ci, pr.checks).width());
             status = status.max(reason.label().width());
         }
         Columns {
@@ -213,6 +245,36 @@ impl Columns {
     fn overflow(&self, width: usize) -> usize {
         self.fixed_width().saturating_sub(width)
     }
+
+    /// Lays out one row's cells, each fitted to its column.
+    ///
+    /// The cells are repo, PR, title, author, CI, age and status. Cells of dropped columns
+    /// are skipped.
+    fn line(&self, cells: [(String, Style); 7]) -> Line<'static> {
+        let [repo, number, title, author, ci, age, status] = cells;
+        let mut placed = vec![
+            (repo, self.repo),
+            (number, self.number),
+            (title, self.title),
+        ];
+        if let Some(width) = self.author {
+            placed.push((author, width));
+        }
+        placed.push((ci, self.ci));
+        if let Some(width) = self.age {
+            placed.push((age, width));
+        }
+        placed.push((status, self.status));
+
+        let mut spans = Vec::new();
+        for (position, ((text, style), width)) in placed.into_iter().enumerate() {
+            if position > 0 {
+                spans.push(Span::raw(" ".repeat(self.gap)));
+            }
+            spans.push(Span::styled(fit(&text, width), style));
+        }
+        Line::from(spans)
+    }
 }
 
 /// Reduces `width` by up to `by`, but not below `min` (or its current value, if smaller).
@@ -249,74 +311,9 @@ fn truncate(text: &str, width: usize) -> String {
     truncated
 }
 
-/// A group's header row: its title and how many PRs it holds.
-fn header_item(group: Group, count: usize) -> ListItem<'static> {
-    ListItem::new(Line::from(vec![
-        Span::styled(group.title(), theme::group_heading(group)),
-        Span::raw(format!(" ({count})")),
-    ]))
-}
-
-/// One PR's row, dimmed when it's a draft.
-fn pr_item(
-    entry: &Entry,
-    group: Group,
-    columns: &Columns,
-    now: DateTime<Utc>,
-) -> ListItem<'static> {
-    let pr = &entry.pr;
-    let line = columns.line([
-        (pr.repo.clone(), theme::REPO),
-        (format!("#{}", pr.number), theme::NUMBER),
-        (pr.title.clone(), theme::TITLE),
-        (pr.author.clone(), theme::AUTHOR),
-        (ci_text(pr.ci, pr.checks), theme::ci_style(pr.ci)),
-        (
-            format!("{:>3}", relative_age(pr.updated_at, now)),
-            Style::new(),
-        ),
-        (entry.reason.label().to_string(), theme::group_text(group)),
-    ]);
-    let item = ListItem::new(line);
-    if pr.is_draft {
-        item.style(theme::DRAFT)
-    } else {
-        item
-    }
-}
-
-/// The list only scrolls far enough to show the selected row. When that is the first PR of
-/// a group, scroll a little further so the group's header, rule and labels show too, and for
-/// the first group everything above it, such as the compact layout's labels.
-fn keep_group_heading_visible(app: &mut App) {
-    let Some(selected) = app.list_state.selected() else {
-        return;
-    };
-    let rows = app.rows();
-    let Some(Row::Pr { index: 0, .. }) = rows.get(selected).copied() else {
-        return;
-    };
-    let heading_rows = rows[..selected]
-        .iter()
-        .rev()
-        .take_while(|row| matches!(row, Row::Header { .. } | Row::Rule { .. } | Row::Labels))
-        .count();
-    let first_group = !rows[..selected]
-        .iter()
-        .any(|row| matches!(row, Row::Pr { .. }));
-    let heading = if first_group {
-        0
-    } else {
-        selected - heading_rows
-    };
-    let offset = app.list_state.offset_mut();
-    *offset = (*offset).min(heading);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::App;
     use crate::model::Pr;
     use crate::test_support::{
         app, app_with, config, pr, render, review_and_draft_app, section, snapshot,
@@ -387,71 +384,13 @@ mod tests {
                 assert!(!screen.text().contains(emoji), "{}", screen.text());
             }
         }
-
-        #[test]
-        fn it_brings_back_the_heading_when_scrolling_up_to_a_groups_first_pr() {
-            // Given
-            let many = |prefix: &str| -> Vec<Pr> {
-                (0..10)
-                    .map(|number| pr(&format!("https://x/{prefix}{number}")).numbered(number))
-                    .collect()
-            };
-            let mut app = app().showing(snapshot(vec![
-                section(Group::Review, many("r")),
-                section(Group::Build, many("b")),
-            ]));
-            render(&mut app, 80, 14);
-            app.press(KeyCode::End);
-            render(&mut app, 80, 14);
-
-            // When
-            app.press(KeyCode::Home);
-            let screen = render(&mut app, 80, 14);
-
-            // Then
-            assert!(
-                screen.text().contains("AWAITING YOUR REVIEW (10)"),
-                "{}",
-                screen.text()
-            );
-            assert!(screen.text().contains("STATUS"), "{}", screen.text());
-        }
-
-        #[test]
-        fn it_brings_back_the_labels_on_top_when_scrolling_up_in_the_compact_layout() {
-            // Given
-            let many = |prefix: &str| -> Vec<Pr> {
-                (0..10)
-                    .map(|number| pr(&format!("https://x/{prefix}{number}")).numbered(number))
-                    .collect()
-            };
-            let mut app = app_with(&config().compact()).showing(snapshot(vec![
-                section(Group::Review, many("r")),
-                section(Group::Build, many("b")),
-            ]));
-            render(&mut app, 80, 14);
-            app.press(KeyCode::End);
-            render(&mut app, 80, 14);
-
-            // When
-            app.press(KeyCode::Home);
-            let screen = render(&mut app, 80, 14);
-
-            // Then
-            assert!(screen.text().contains("STATUS"), "{}", screen.text());
-            assert!(
-                screen.text().contains("AWAITING YOUR REVIEW (10)"),
-                "{}",
-                screen.text()
-            );
-        }
     }
 
     mod rows {
         use super::*;
 
         #[test]
-        fn it_shows_the_repo_number_title_ci_and_age_of_each_pr() {
+        fn it_shows_the_repo_number_title_author_ci_and_age_of_each_pr() {
             // Given
             let mut app = review_and_draft_app();
 
@@ -460,7 +399,6 @@ mod tests {
 
             // Then
             let row = screen.row_containing("#812");
-            assert!(row.contains("▶ "), "the selected row is marked: {row}");
             for part in ["acme/api", "Add rate limiter", "jdoe", "✓", "2h"] {
                 assert!(row.contains(part), "{row}");
             }
@@ -551,6 +489,8 @@ mod tests {
             let screen = render(&mut app, 100, 20);
 
             // Then
+            let row = screen.row_containing("#812");
+            assert!(row.contains("▶ "), "{row}");
             let title = screen.cell_at("Add rate limiter");
             assert_eq!(title.bg, Color::DarkGray);
             assert!(title.modifier.contains(Modifier::BOLD));
@@ -581,6 +521,53 @@ mod tests {
             let dot = screen.cell_at_in_row("#9", "·");
             assert_eq!(dot.fg, Color::Gray);
             assert_ne!(dot.fg, dot.bg);
+        }
+    }
+
+    mod scrolling {
+        use super::*;
+
+        fn scrolled_back_to_the_top(mut app: App) -> String {
+            let many = |prefix: &str| -> Vec<Pr> {
+                (0..10)
+                    .map(|number| pr(&format!("https://x/{prefix}{number}")).numbered(number))
+                    .collect()
+            };
+            app = app.showing(snapshot(vec![
+                section(Group::Review, many("r")),
+                section(Group::Build, many("b")),
+            ]));
+            render(&mut app, 80, 14);
+            app.press(KeyCode::End);
+            render(&mut app, 80, 14);
+            app.press(KeyCode::Home);
+            render(&mut app, 80, 14).text()
+        }
+
+        #[test]
+        fn it_brings_back_the_heading_when_scrolling_up_to_a_groups_first_pr() {
+            // Given
+            let app = app();
+
+            // When
+            let text = scrolled_back_to_the_top(app);
+
+            // Then
+            assert!(text.contains("AWAITING YOUR REVIEW (10)"), "{text}");
+            assert!(text.contains("STATUS"), "{text}");
+        }
+
+        #[test]
+        fn it_brings_back_the_labels_on_top_when_scrolling_up_in_the_compact_layout() {
+            // Given
+            let app = app_with(&config().compact());
+
+            // When
+            let text = scrolled_back_to_the_top(app);
+
+            // Then
+            assert!(text.contains("STATUS"), "{text}");
+            assert!(text.contains("AWAITING YOUR REVIEW (10)"), "{text}");
         }
     }
 
@@ -681,7 +668,6 @@ mod tests {
     // Tested directly: once ratatui clips a row, an overflow can't be seen on screen.
     mod column_widths {
         use super::*;
-        use crate::model::Entry;
 
         fn entries() -> Vec<Entry> {
             let long = pr("a")
@@ -736,7 +722,7 @@ mod tests {
         }
 
         #[test]
-        fn it_cuts_the_repo_before_the_reason_when_space_runs_out() {
+        fn it_never_narrows_the_reason_below_its_minimum() {
             // Given
             let widths = 30..140;
 

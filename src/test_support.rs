@@ -29,8 +29,8 @@ pub fn now() -> DateTime<Utc> {
 
 // PRs
 
-/// An open PR you authored in acme/api: green CI, mergeability unknown, no reviews,
-/// updated a minute ago.
+/// An open PR by "jdoe" in acme/api, found by your "authored" search: green CI,
+/// mergeability unknown, no reviews, updated a minute ago.
 pub fn pr(url: &str) -> Pr {
     Pr {
         url: url.to_string(),
@@ -177,6 +177,23 @@ impl Pr {
     }
 }
 
+/// PR #812 "Add rate limiter", updated two hours ago.
+pub fn rate_limiter_pr() -> Pr {
+    pr("https://x/812")
+        .numbered(812)
+        .titled("Add rate limiter")
+        .updated_minutes_ago(120)
+}
+
+/// The draft PR #8 "Blog layout", updated ten hours ago.
+pub fn blog_draft_pr() -> Pr {
+    pr("https://x/8")
+        .numbered(8)
+        .titled("Blog layout")
+        .draft()
+        .updated_minutes_ago(600)
+}
+
 // Snapshots
 
 /// A snapshot whose groups come from the real grouping rules.
@@ -253,7 +270,7 @@ impl App {
     }
 
     /// Shows a snapshot loaded from the cache.
-    pub fn with_cached(mut self, snapshot: Snapshot) -> Self {
+    pub fn showing_cached(mut self, snapshot: Snapshot) -> Self {
         self.apply_snapshot(snapshot, SnapshotOrigin::Cache);
         self
     }
@@ -276,24 +293,8 @@ impl App {
     }
 }
 
-/// PR #812 "Add rate limiter", updated two hours ago.
-pub fn rate_limiter_pr() -> Pr {
-    pr("https://x/812")
-        .numbered(812)
-        .titled("Add rate limiter")
-        .updated_minutes_ago(120)
-}
-
-/// The draft PR #8 "Blog layout", updated ten hours ago.
-pub fn blog_draft_pr() -> Pr {
-    pr("https://x/8")
-        .numbered(8)
-        .titled("Blog layout")
-        .draft()
-        .updated_minutes_ago(600)
-}
-
-/// An app showing the rate limiter PR under REVIEW and the blog draft under BUILD.
+/// An app showing the rate limiter PR under AWAITING YOUR REVIEW and the blog draft under
+/// IN PROGRESS.
 pub fn review_and_draft_app() -> App {
     app().showing(snapshot(vec![
         section(Group::Review, vec![rate_limiter_pr()]),

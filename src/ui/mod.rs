@@ -34,7 +34,7 @@ struct Status {
 pub fn draw(frame: &mut Frame, app: &mut App, now: DateTime<Utc>) {
     let app_name_title = format!(" {APP_NAME} ");
     let status_room = status_room(frame.area().width, &app_name_title);
-    let status = status_text(app, now, status_room);
+    let status = status(app, now, status_room);
     let frame_block = Block::bordered()
         .border_type(BorderType::Rounded)
         .padding(Padding::horizontal(1))
@@ -81,7 +81,7 @@ fn status_room(frame_width: u16, app_name_title: &str) -> usize {
 ///
 /// Drops parts (token source first) until it fits in `max_width` columns. A freshness
 /// narrower than `FRESHNESS_WIDTH` leaves border filler, so a refresh shifts nothing.
-fn status_text(app: &App, now: DateTime<Utc>, max_width: usize) -> Status {
+fn status(app: &App, now: DateTime<Utc>, max_width: usize) -> Status {
     let via = format!("via {}", app.token_source);
     let Some(snapshot) = &app.snapshot else {
         let text = if via.width() > max_width {
@@ -140,6 +140,19 @@ fn org_count_label(app: &App, searched: usize) -> String {
     }
 }
 
+/// The top border's status, then its filler. While refreshing, the "refreshing" label
+/// at its end shimmers.
+fn status_line(status: Status, refreshing: bool, now: DateTime<Utc>) -> Line<'static> {
+    let filler = Span::raw(format!(" {}", "─".repeat(status.filler)));
+    let Some(before_label) = status.text.strip_suffix(REFRESHING).filter(|_| refreshing) else {
+        return Line::from(vec![Span::raw(format!(" {}", status.text)), filler]);
+    };
+    let mut spans = vec![Span::raw(format!(" {before_label}"))];
+    spans.extend(animation::shimmer(REFRESHING, now));
+    spans.push(filler);
+    Line::from(spans)
+}
+
 /// Errors and warnings above the list.
 ///
 /// When there are too many to show, the last ones collapse into a "+N more" line.
@@ -178,29 +191,6 @@ fn notice_lines(app: &App) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// The top border's status, then its filler. While refreshing, the "refreshing" label
-/// at its end shimmers.
-fn status_line(status: Status, refreshing: bool, now: DateTime<Utc>) -> Line<'static> {
-    let filler = Span::raw(format!(" {}", "─".repeat(status.filler)));
-    let Some(before_label) = status.text.strip_suffix(REFRESHING).filter(|_| refreshing) else {
-        return Line::from(vec![Span::raw(format!(" {}", status.text)), filler]);
-    };
-    let mut spans = vec![Span::raw(format!(" {before_label}"))];
-    spans.extend(animation::shimmer(REFRESHING, now));
-    spans.push(filler);
-    Line::from(spans)
-}
-
-/// A pulsing star followed by `text` with a moving shimmer.
-fn busy_line(text: &str, now: DateTime<Utc>) -> Line<'static> {
-    let mut spans = vec![Span::styled(
-        format!("{} ", animation::spinner(now)),
-        theme::SPINNER,
-    )];
-    spans.extend(animation::shimmer(text, now));
-    Line::from(spans)
-}
-
 /// The PR list, or a centered message when there is no list to show.
 ///
 /// That is while loading, after an error, or when nothing needs you.
@@ -218,6 +208,16 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect, now: DateTime<Utc>) {
         return;
     }
     list::draw(frame, app, area, now);
+}
+
+/// A pulsing star followed by `text` with a moving shimmer.
+fn busy_line(text: &str, now: DateTime<Utc>) -> Line<'static> {
+    let mut spans = vec![Span::styled(
+        format!("{} ", animation::spinner(now)),
+        theme::SPINNER,
+    )];
+    spans.extend(animation::shimmer(text, now));
+    Line::from(spans)
 }
 
 /// Wrapped lines, centered both ways in `area`.
@@ -293,11 +293,7 @@ fn key_hints(with_labels: bool) -> Line<'static> {
 
 #[cfg(test)]
 mod tests {
-
-    use crate::model::Group;
-    use crate::test_support::{
-        app, app_with, config, rate_limiter_pr, render, review_and_draft_app, section, snapshot,
-    };
+    use crate::test_support::{app, app_with, config, render, review_and_draft_app, snapshot};
     use ratatui::style::Color;
 
     const LONG_ERROR: &str =
@@ -391,7 +387,7 @@ mod tests {
         #[test]
         fn it_marks_a_cached_snapshot() {
             // Given
-            let mut app = app().with_cached(snapshot(vec![]).fetched_hours_ago(2));
+            let mut app = app().showing_cached(snapshot(vec![]).fetched_hours_ago(2));
 
             // When
             let screen = render(&mut app, 100, 10);
@@ -422,13 +418,25 @@ mod tests {
         }
 
         #[test]
+        fn it_shimmers_the_refreshing_label_in_the_top_border() {
+            // Given
+            let mut app = review_and_draft_app();
+            app.start_refresh();
+
+            // When
+            let screen = render(&mut app, 100, 10);
+
+            // Then
+            assert_eq!(
+                screen.cell_at_in_row("GitUppa", "refreshing").fg,
+                Color::Magenta
+            );
+        }
+
+        #[test]
         fn it_counts_only_the_filtered_orgs() {
             // Given
-            let mut app =
-                app_with(&config().with_orgs(&["acme"])).showing(snapshot(vec![section(
-                    Group::Review,
-                    vec![rate_limiter_pr()],
-                )]));
+            let mut app = app_with(&config().with_orgs(&["acme"])).showing(snapshot(vec![]));
 
             // When
             let screen = render(&mut app, 120, 20);
@@ -470,6 +478,35 @@ mod tests {
                 screen.top_border().contains("tkok · ↻ just now"),
                 "{}",
                 screen.text()
+            );
+        }
+
+        #[test]
+        fn it_keeps_only_the_freshness_when_space_is_tight() {
+            // Given
+            let mut app = review_and_draft_app();
+
+            // When
+            let screen = render(&mut app, 30, 12);
+
+            // Then
+            let top = screen.top_border();
+            assert!(top.contains("↻ just now") && !top.contains("tkok"), "{top}");
+        }
+
+        #[test]
+        fn it_leaves_out_the_status_when_even_the_freshness_does_not_fit() {
+            // Given
+            let mut app = review_and_draft_app();
+
+            // When
+            let screen = render(&mut app, 23, 12);
+
+            // Then
+            let top = screen.top_border();
+            assert!(
+                top.contains(" GitUppa ") && !top.contains("just now"),
+                "{top}"
             );
         }
 
@@ -526,116 +563,6 @@ mod tests {
         fn column_of(needle: &str, line: &str) -> usize {
             let before_needle = line.split(needle).next().unwrap_or_default();
             before_needle.chars().count()
-        }
-    }
-
-    mod body {
-        use super::*;
-
-        #[test]
-        fn it_shows_a_loading_message_before_the_first_snapshot() {
-            // Given
-            let mut app = app();
-
-            // When
-            let screen = render(&mut app, 80, 10);
-
-            // Then
-            assert!(
-                screen.text().contains("Loading pull requests…"),
-                "{}",
-                screen.text()
-            );
-            assert!(screen.top_border().contains("via gh"), "{}", screen.text());
-        }
-
-        #[test]
-        fn it_shows_the_error_instead_of_loading_when_the_first_fetch_fails() {
-            // Given
-            let mut app = app();
-            app.apply_error("Can't reach GitHub. Retrying in 2m.".into());
-
-            // When
-            let screen = render(&mut app, 80, 10);
-
-            // Then
-            assert!(
-                screen
-                    .text()
-                    .contains("Can't reach GitHub. Retrying in 2m."),
-                "{}",
-                screen.text()
-            );
-            assert!(!screen.text().contains("Loading"), "{}", screen.text());
-        }
-
-        #[test]
-        fn it_explains_what_was_searched_when_nothing_needs_you() {
-            // Given
-            let mut app = app().showing(snapshot(vec![]));
-
-            // When
-            let screen = render(&mut app, 120, 12);
-
-            // Then
-            let text = screen.text();
-            assert!(text.contains("Nothing needs you right now."), "{text}");
-            assert!(
-                text.contains(
-                    "Searched as tkok across 4 orgs, token via gh (OAuth). Team requests: off."
-                ),
-                "{text}"
-            );
-        }
-
-        #[test]
-        fn it_reports_the_team_setting_that_was_searched_not_the_current_one() {
-            // Given
-            let mut app = app().showing(snapshot(vec![]));
-            app.team_requests = true;
-
-            // When
-            let screen = render(&mut app, 120, 12);
-
-            // Then
-            assert!(
-                screen.text().contains("Team requests: off."),
-                "{}",
-                screen.text()
-            );
-        }
-
-        #[test]
-        fn it_names_the_org_filter_when_nothing_needs_you() {
-            // Given
-            let mut app =
-                app_with(&config().with_orgs(&["acme", "globex"])).showing(snapshot(vec![]));
-
-            // When
-            let screen = render(&mut app, 140, 12);
-
-            // Then
-            assert!(
-                screen
-                    .text()
-                    .contains("Searched as tkok in acme, globex, token via gh"),
-                "{}",
-                screen.text()
-            );
-            assert!(!screen.text().contains("across"), "{}", screen.text());
-        }
-
-        #[test]
-        fn it_wraps_a_long_message_instead_of_cutting_it_off() {
-            // Given
-            let mut app = app();
-            app.apply_error(LONG_ERROR.into());
-
-            // When
-            let screen = render(&mut app, 40, 12);
-
-            // Then
-            assert!(screen.text().contains("variable."), "{}", screen.text());
         }
     }
 
@@ -716,6 +643,156 @@ mod tests {
         }
     }
 
+    mod body {
+        use super::*;
+
+        #[test]
+        fn it_shows_a_loading_message_before_the_first_snapshot() {
+            // Given
+            let mut app = app();
+
+            // When
+            let screen = render(&mut app, 80, 10);
+
+            // Then
+            assert!(
+                screen.text().contains("Loading pull requests…"),
+                "{}",
+                screen.text()
+            );
+            assert!(screen.top_border().contains("via gh"), "{}", screen.text());
+        }
+
+        #[test]
+        fn it_shows_a_star_before_the_loading_message() {
+            // Given (the spinner's first frame is a dot)
+            let mut app = app();
+
+            // When
+            let screen = render(&mut app, 80, 10);
+
+            // Then
+            assert!(
+                screen.text().contains("· Loading pull requests…"),
+                "{}",
+                screen.text()
+            );
+        }
+
+        #[test]
+        fn it_draws_the_loading_message_in_shimmering_magenta() {
+            // Given
+            let mut app = app();
+
+            // When
+            let screen = render(&mut app, 80, 10);
+
+            // Then
+            assert_eq!(screen.cell_at("Loading").fg, Color::Magenta);
+        }
+
+        #[test]
+        fn it_shows_the_error_instead_of_loading_when_the_first_fetch_fails() {
+            // Given
+            let mut app = app();
+            app.apply_error("Can't reach GitHub. Retrying in 2m.".into());
+
+            // When
+            let screen = render(&mut app, 80, 10);
+
+            // Then
+            assert!(
+                screen
+                    .text()
+                    .contains("Can't reach GitHub. Retrying in 2m."),
+                "{}",
+                screen.text()
+            );
+            assert!(!screen.text().contains("Loading"), "{}", screen.text());
+        }
+
+        #[test]
+        fn it_explains_what_was_searched_when_nothing_needs_you() {
+            // Given
+            let mut app = app().showing(snapshot(vec![]));
+
+            // When
+            let screen = render(&mut app, 120, 12);
+
+            // Then
+            let text = screen.text();
+            assert!(text.contains("Nothing needs you right now."), "{text}");
+            assert!(
+                text.contains(
+                    "Searched as tkok across 4 orgs, token via gh (OAuth). Team requests: off."
+                ),
+                "{text}"
+            );
+        }
+
+        #[test]
+        fn it_reports_the_team_setting_that_was_searched_not_the_current_one() {
+            // Given
+            let mut app = app().showing(snapshot(vec![]));
+            app.team_requests = true;
+
+            // When
+            let screen = render(&mut app, 120, 12);
+
+            // Then
+            assert!(
+                screen.text().contains("Team requests: off."),
+                "{}",
+                screen.text()
+            );
+        }
+
+        #[test]
+        fn it_names_the_org_filter_when_nothing_needs_you() {
+            // Given
+            let mut app =
+                app_with(&config().with_orgs(&["acme", "globex"])).showing(snapshot(vec![]));
+
+            // When
+            let screen = render(&mut app, 140, 12);
+
+            // Then
+            assert!(
+                screen
+                    .text()
+                    .contains("Searched as tkok in acme, globex, token via gh"),
+                "{}",
+                screen.text()
+            );
+            assert!(!screen.text().contains("across"), "{}", screen.text());
+        }
+
+        #[test]
+        fn it_wraps_the_empty_state_explanation_on_a_narrow_screen() {
+            // Given
+            let mut app = app().showing(snapshot(vec![]));
+
+            // When
+            let screen = render(&mut app, 40, 12);
+
+            // Then
+            assert!(screen.text().contains("off."), "{}", screen.text());
+        }
+
+        #[test]
+        fn it_wraps_a_long_message_instead_of_cutting_it_off() {
+            // Given
+            let mut app = app();
+            app.apply_error(LONG_ERROR.into());
+
+            // When
+            let screen = render(&mut app, 40, 12);
+
+            // Then
+            assert!(screen.text().contains("variable."), "{}", screen.text());
+        }
+    }
+
     mod footer {
         use super::*;
 
@@ -791,100 +868,6 @@ mod tests {
                     }
                 }
             }
-        }
-    }
-
-    mod top_border_fallbacks {
-        use super::*;
-
-        #[test]
-        fn it_keeps_only_the_freshness_when_space_is_tight() {
-            // Given
-            let mut app = review_and_draft_app();
-
-            // When
-            let screen = render(&mut app, 30, 12);
-
-            // Then
-            let top = screen.top_border();
-            assert!(top.contains("↻ just now") && !top.contains("tkok"), "{top}");
-        }
-
-        #[test]
-        fn it_leaves_out_the_status_when_even_the_freshness_does_not_fit() {
-            // Given
-            let mut app = review_and_draft_app();
-
-            // When
-            let screen = render(&mut app, 23, 12);
-
-            // Then
-            let top = screen.top_border();
-            assert!(
-                top.contains(" GitUppa ") && !top.contains("just now"),
-                "{top}"
-            );
-        }
-
-        #[test]
-        fn it_wraps_the_empty_state_explanation_on_a_narrow_screen() {
-            // Given
-            let mut app = app().showing(snapshot(vec![]));
-
-            // When
-            let screen = render(&mut app, 40, 12);
-
-            // Then
-            assert!(screen.text().contains("off."), "{}", screen.text());
-        }
-    }
-
-    mod busy {
-        use super::*;
-        use ratatui::style::Color;
-
-        #[test]
-        fn it_shows_a_star_before_the_loading_message() {
-            // Given (the spinner's first frame is a dot)
-            let mut app = app();
-
-            // When
-            let screen = render(&mut app, 80, 10);
-
-            // Then
-            assert!(
-                screen.text().contains("· Loading pull requests…"),
-                "{}",
-                screen.text()
-            );
-        }
-
-        #[test]
-        fn it_draws_the_loading_message_in_shimmering_magenta() {
-            // Given
-            let mut app = app();
-
-            // When
-            let screen = render(&mut app, 80, 10);
-
-            // Then
-            assert_eq!(screen.cell_at("Loading").fg, Color::Magenta);
-        }
-
-        #[test]
-        fn it_shimmers_the_refreshing_label_in_the_top_border() {
-            // Given
-            let mut app = review_and_draft_app();
-            app.start_refresh();
-
-            // When
-            let screen = render(&mut app, 100, 10);
-
-            // Then
-            assert_eq!(
-                screen.cell_at_in_row("GitUppa", "refreshing").fg,
-                Color::Magenta
-            );
         }
     }
 }
