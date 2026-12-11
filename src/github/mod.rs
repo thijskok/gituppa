@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::auth::TokenKind;
+use crate::auth::{TokenKind, is_enterprise_server};
 use crate::model::{Pr, Source};
 pub use error::ApiError;
 use error::{check_response, error_chain};
@@ -172,10 +172,10 @@ impl Client {
 /// Where `host` serves its GraphQL API. GitHub Enterprise Server serves it under `/api`;
 /// github.com and GHE.com hosts serve it from an `api.` subdomain.
 fn graphql_url(host: &str) -> String {
-    if host == "github.com" || host.ends_with(".ghe.com") {
-        format!("https://api.{host}/graphql")
-    } else {
+    if is_enterprise_server(host) {
         format!("https://{host}/api/graphql")
+    } else {
+        format!("https://api.{host}/graphql")
     }
 }
 
@@ -184,81 +184,89 @@ mod tests {
     use super::*;
     use crate::test_support::viewer;
 
-    #[test]
-    fn it_finds_the_api_of_github_com() {
-        // When
-        let url = graphql_url("github.com");
+    mod scope_warnings {
+        use super::*;
 
-        // Then
-        assert_eq!(url, "https://api.github.com/graphql");
+        #[test]
+        fn it_warns_about_a_missing_read_org_scope() {
+            // Given
+            let viewer = viewer().with_scopes(&["repo"]);
+
+            // When
+            let warnings = scope_warnings(&viewer, TokenKind::Classic);
+
+            // Then
+            assert_eq!(warnings, vec!["token lacks scope: read:org"]);
+        }
+
+        #[test]
+        fn it_warns_about_every_missing_scope() {
+            // Given
+            let viewer = viewer().with_scopes(&[]);
+
+            // When
+            let warnings = scope_warnings(&viewer, TokenKind::OAuth);
+
+            // Then
+            assert_eq!(
+                warnings,
+                vec!["token lacks scope: repo", "token lacks scope: read:org"]
+            );
+        }
+
+        #[test]
+        fn it_does_not_check_scopes_of_a_fine_grained_token() {
+            // Given (fine-grained tokens have permissions, not scopes)
+            let viewer = viewer().with_scopes(&["repo"]);
+
+            // When
+            let warnings = scope_warnings(&viewer, TokenKind::FineGrained);
+
+            // Then
+            assert!(warnings.is_empty());
+        }
+
+        #[test]
+        fn it_does_not_warn_without_a_scope_header() {
+            // Given
+            let viewer = viewer().without_scope_header();
+
+            // When
+            let warnings = scope_warnings(&viewer, TokenKind::Classic);
+
+            // Then
+            assert!(warnings.is_empty());
+        }
     }
 
-    #[test]
-    fn it_finds_the_api_of_a_ghe_com_host() {
-        // When
-        let url = graphql_url("acme.ghe.com");
+    mod api_urls {
+        use super::*;
 
-        // Then
-        assert_eq!(url, "https://api.acme.ghe.com/graphql");
-    }
+        #[test]
+        fn it_finds_the_api_of_github_com() {
+            // When
+            let url = graphql_url("github.com");
 
-    #[test]
-    fn it_finds_the_api_of_an_enterprise_server() {
-        // When
-        let url = graphql_url("github.acme.com");
+            // Then
+            assert_eq!(url, "https://api.github.com/graphql");
+        }
 
-        // Then
-        assert_eq!(url, "https://github.acme.com/api/graphql");
-    }
+        #[test]
+        fn it_finds_the_api_of_a_ghe_com_host() {
+            // When
+            let url = graphql_url("acme.ghe.com");
 
-    #[test]
-    fn it_warns_about_a_missing_read_org_scope() {
-        // Given
-        let viewer = viewer().with_scopes(&["repo"]);
+            // Then
+            assert_eq!(url, "https://api.acme.ghe.com/graphql");
+        }
 
-        // When
-        let warnings = scope_warnings(&viewer, TokenKind::Classic);
+        #[test]
+        fn it_finds_the_api_of_an_enterprise_server() {
+            // When
+            let url = graphql_url("github.acme.com");
 
-        // Then
-        assert_eq!(warnings, vec!["token lacks scope: read:org"]);
-    }
-
-    #[test]
-    fn it_warns_about_every_missing_scope() {
-        // Given
-        let viewer = viewer().with_scopes(&[]);
-
-        // When
-        let warnings = scope_warnings(&viewer, TokenKind::OAuth);
-
-        // Then
-        assert_eq!(
-            warnings,
-            vec!["token lacks scope: repo", "token lacks scope: read:org"]
-        );
-    }
-
-    #[test]
-    fn it_does_not_check_scopes_of_a_fine_grained_token() {
-        // Given (fine-grained tokens have permissions, not scopes)
-        let viewer = viewer().with_scopes(&["repo"]);
-
-        // When
-        let warnings = scope_warnings(&viewer, TokenKind::FineGrained);
-
-        // Then
-        assert!(warnings.is_empty());
-    }
-
-    #[test]
-    fn it_does_not_warn_without_a_scope_header() {
-        // Given
-        let viewer = viewer().without_scope_header();
-
-        // When
-        let warnings = scope_warnings(&viewer, TokenKind::Classic);
-
-        // Then
-        assert!(warnings.is_empty());
+            // Then
+            assert_eq!(url, "https://github.acme.com/api/graphql");
+        }
     }
 }

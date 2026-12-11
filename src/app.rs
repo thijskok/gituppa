@@ -4,7 +4,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::widgets::ListState;
 
 use crate::APP_NAME;
-use crate::auth::{Token, TokenKind, TokenSource, limited_token_warning};
+use crate::auth::{DEFAULT_HOST, Token, TokenKind, TokenSource, limited_token_warning};
 use crate::config::Config;
 use crate::model::{Group, Pr, Reason, Snapshot};
 use crate::worker::Event;
@@ -84,7 +84,7 @@ impl App {
             snapshot: None,
             origin: SnapshotOrigin::Cache,
             token_source: token.source,
-            enterprise_host: Some(token.host.clone()).filter(|host| host != "github.com"),
+            enterprise_host: Some(token.host.clone()).filter(|host| host != DEFAULT_HOST),
             token_kind: token.kind,
             token_warning: limited_token_warning(token),
             team_requests: config.team_requests,
@@ -312,8 +312,7 @@ impl App {
         Action::None
     }
 
-    /// Copies the selected PR's link, and says so: whether the clipboard took it depends on
-    /// the terminal.
+    /// Copies the selected PR's link, and says so in the footer.
     fn copy_selected(&mut self) -> Action {
         let Some(url) = self.selected_pr().map(|pr| pr.url.clone()) else {
             return Action::None;
@@ -904,32 +903,6 @@ mod tests {
         }
 
         #[test]
-        fn it_copies_the_link_to_the_selected_pr() {
-            // Given
-            let mut app = app().showing(two_groups());
-
-            // When
-            let action = app.press(KeyCode::Char('y'));
-
-            // Then
-            assert_eq!(action, Action::Copy("a".into()));
-            assert_eq!(app.notice.as_deref(), Some("Copied a"));
-        }
-
-        #[test]
-        fn it_copies_nothing_when_the_list_is_empty() {
-            // Given
-            let mut app = app().showing(snapshot_of(vec![]));
-
-            // When
-            let action = app.press(KeyCode::Char('y'));
-
-            // Then
-            assert_eq!(action, Action::None);
-            assert_eq!(app.notice, None);
-        }
-
-        #[test]
         fn it_does_not_open_anything_when_the_list_is_empty() {
             // Given
             let mut app = app().showing(snapshot_of(vec![]));
@@ -981,6 +954,36 @@ mod tests {
             // Then
             assert_eq!(action, Action::None);
             assert_eq!(app.notice.as_deref(), Some("Demo mode: would open a/files"));
+        }
+    }
+
+    mod copying {
+        use super::*;
+
+        #[test]
+        fn it_copies_the_link_to_the_selected_pr() {
+            // Given
+            let mut app = app().showing(two_groups());
+
+            // When
+            let action = app.press(KeyCode::Char('y'));
+
+            // Then
+            assert_eq!(action, Action::Copy("a".into()));
+            assert_eq!(app.notice.as_deref(), Some("Copied a"));
+        }
+
+        #[test]
+        fn it_copies_nothing_when_the_list_is_empty() {
+            // Given
+            let mut app = app().showing(snapshot_of(vec![]));
+
+            // When
+            let action = app.press(KeyCode::Char('y'));
+
+            // Then
+            assert_eq!(action, Action::None);
+            assert_eq!(app.notice, None);
         }
     }
 

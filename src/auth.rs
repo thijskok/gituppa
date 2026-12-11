@@ -1,6 +1,9 @@
 use std::fmt;
 use std::process::Command;
 
+/// The server GitUppa talks to unless `GH_HOST` names another.
+pub const DEFAULT_HOST: &str = "github.com";
+
 /// Where the token came from, so error messages can say what to fix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenSource {
@@ -127,12 +130,6 @@ pub fn resolve(
     })
 }
 
-const DEFAULT_HOST: &str = "github.com";
-
-fn system_env(name: &str) -> Option<String> {
-    std::env::var(name).ok()
-}
-
 /// The server to talk to: `GH_HOST` when set, as with gh, and github.com otherwise.
 fn host(env: impl Fn(&str) -> Option<String>) -> String {
     env("GH_HOST")
@@ -141,15 +138,24 @@ fn host(env: impl Fn(&str) -> Option<String>) -> String {
         .unwrap_or_else(|| DEFAULT_HOST.to_string())
 }
 
+/// Whether `host` runs GitHub Enterprise Server. GHE.com hosts (`*.ghe.com`) are hosted by
+/// GitHub and work like github.com.
+pub fn is_enterprise_server(host: &str) -> bool {
+    host != DEFAULT_HOST && !host.ends_with(".ghe.com")
+}
+
 /// The variables that hold a token for `host`, in gh's order. GitHub Enterprise Server has
 /// its own pair; github.com and GHE.com hosts share the regular one.
 fn token_variables(host: &str) -> [&'static str; 2] {
-    let enterprise_server = host != DEFAULT_HOST && !host.ends_with(".ghe.com");
-    if enterprise_server {
+    if is_enterprise_server(host) {
         ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"]
     } else {
         ["GITHUB_TOKEN", "GH_TOKEN"]
     }
+}
+
+fn system_env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
 }
 
 /// Runs `gh auth token` for `host`. None when gh is missing, fails, or prints nothing.

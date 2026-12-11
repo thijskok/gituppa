@@ -80,8 +80,9 @@ fn status_room(frame_width: u16, app_name_title: &str) -> usize {
 /// Login (with the server on GitHub Enterprise), org count, token source and freshness for
 /// the top border.
 ///
-/// Drops parts (token source first, the server last) until it fits in `max_width` columns. A freshness
-/// narrower than `FRESHNESS_WIDTH` leaves border filler, so a refresh shifts nothing.
+/// Drops parts (token source first, the server last) until it fits in `max_width` columns.
+/// A freshness narrower than `FRESHNESS_WIDTH` leaves border filler, so a refresh shifts
+/// nothing.
 fn status(app: &App, now: DateTime<Utc>, max_width: usize) -> Status {
     let via = format!("via {}", app.token_source);
     let Some(snapshot) = &app.snapshot else {

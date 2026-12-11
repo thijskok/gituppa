@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::auth::DEFAULT_HOST;
 use crate::grouping::build_sections;
 use crate::model::{Pr, Snapshot};
 
@@ -16,7 +17,7 @@ pub fn default_path(host: &str) -> Option<PathBuf> {
 }
 
 fn file_name(host: &str) -> String {
-    if host == "github.com" {
+    if host == DEFAULT_HOST {
         return "cache.json".to_string();
     }
     let safe_host: String = host
