@@ -87,6 +87,14 @@ fn main() -> ExitCode {
     run_terminal(&mut app, config.notify, in_rex, &requests, &events)
 }
 
+/// Loads `~/.config/gituppa/config.toml`, with defaults when there's no home directory.
+fn load_config() -> Result<Config, String> {
+    let Some(path) = config::path() else {
+        return Ok(Config::default());
+    };
+    config::load(&path).map_err(|detail| format!("Config error in {}: {detail}", path.display()))
+}
+
 /// Takes over the terminal, runs the UI until the user quits, and gives the terminal back.
 ///
 /// `in_rex` turns on Rex's program status; demo mode leaves it off so it never alerts.
@@ -114,14 +122,6 @@ fn run_terminal(
             ExitCode::FAILURE
         }
     }
-}
-
-/// Loads `~/.config/gituppa/config.toml`, with defaults when there's no home directory.
-fn load_config() -> Result<Config, String> {
-    let Some(path) = config::path() else {
-        return Ok(Config::default());
-    };
-    config::load(&path).map_err(|detail| format!("Config error in {}: {detail}", path.display()))
 }
 
 /// A flag set by SIGTERM (`kill`) or SIGHUP (closed terminal).
@@ -226,13 +226,6 @@ fn send_refresh(requests: &Sender<Request>, app: &mut App, timer: &mut RefreshTi
 ///
 /// Returns `Action::None` when nothing was pressed, so the loop keeps redrawing and polling
 /// the worker.
-/// How long to wait for a key before redrawing: often enough to animate while busy,
-/// and calmer when idle.
-fn redraw_interval(app: &App) -> Duration {
-    let milliseconds = if app.is_busy() { 100 } else { 250 };
-    Duration::from_millis(milliseconds)
-}
-
 fn next_action(app: &mut App) -> io::Result<Action> {
     if !event::poll(redraw_interval(app))? {
         return Ok(Action::None);
@@ -243,6 +236,13 @@ fn next_action(app: &mut App) -> io::Result<Action> {
     Ok(app.handle_key(key))
 }
 
+/// How long to wait for a key before redrawing: often enough to animate while busy,
+/// and calmer when idle.
+fn redraw_interval(app: &App) -> Duration {
+    let milliseconds = if app.is_busy() { 100 } else { 250 };
+    Duration::from_millis(milliseconds)
+}
+
 /// Carries out a key's action. Quitting is the caller's job, since it ends the loop.
 fn perform(action: Action, app: &mut App, requests: &Sender<Request>, timer: &mut RefreshTimer) {
     match action {
@@ -251,7 +251,7 @@ fn perform(action: Action, app: &mut App, requests: &Sender<Request>, timer: &mu
                 app.open_failed(&url);
             }
         }
-        Action::Refresh | Action::ToggleTeams => send_refresh(requests, app, timer),
+        Action::Refresh => send_refresh(requests, app, timer),
         Action::Quit | Action::None => {}
     }
 }
@@ -288,82 +288,90 @@ mod tests {
 
     const TWO_MINUTES: Duration = Duration::from_secs(120);
 
-    #[test]
-    fn it_is_not_due_before_the_interval_passed() {
-        // Given
-        let started = Instant::now();
-        let timer = RefreshTimer::new(started, TWO_MINUTES);
+    mod refresh_timer {
+        use super::*;
 
-        // When
-        let due = timer.due(started + Duration::from_secs(119));
+        #[test]
+        fn it_is_not_due_before_the_interval_passed() {
+            // Given
+            let started = Instant::now();
+            let timer = RefreshTimer::new(started, TWO_MINUTES);
 
-        // Then
-        assert!(!due);
+            // When
+            let due = timer.due(started + Duration::from_secs(119));
+
+            // Then
+            assert!(!due);
+        }
+
+        #[test]
+        fn it_is_due_once_the_interval_passed() {
+            // Given
+            let started = Instant::now();
+            let timer = RefreshTimer::new(started, TWO_MINUTES);
+
+            // When
+            let due = timer.due(started + TWO_MINUTES);
+
+            // Then
+            assert!(due);
+        }
+
+        #[test]
+        fn it_starts_counting_again_after_a_reset() {
+            // Given
+            let started = Instant::now();
+            let mut timer = RefreshTimer::new(started, TWO_MINUTES);
+            timer.reset(started + TWO_MINUTES);
+
+            // When
+            let due = timer.due(started + TWO_MINUTES + Duration::from_secs(1));
+
+            // Then
+            assert!(!due);
+        }
+
+        #[test]
+        fn it_uses_the_configured_interval() {
+            // Given
+            let started = Instant::now();
+            let timer = RefreshTimer::new(started, Duration::from_secs(300));
+
+            // When
+            let due_early = timer.due(started + Duration::from_secs(299));
+            let due_on_time = timer.due(started + Duration::from_secs(300));
+
+            // Then
+            assert!(!due_early);
+            assert!(due_on_time);
+        }
     }
 
-    #[test]
-    fn it_is_due_once_the_interval_passed() {
-        // Given
-        let started = Instant::now();
-        let timer = RefreshTimer::new(started, TWO_MINUTES);
+    mod redraw_interval {
+        use super::*;
 
-        // When
-        let due = timer.due(started + TWO_MINUTES);
+        #[test]
+        fn it_redraws_faster_while_busy() {
+            // Given (the first snapshot is still loading)
+            let app = crate::test_support::app();
 
-        // Then
-        assert!(due);
-    }
+            // When
+            let interval = redraw_interval(&app);
 
-    #[test]
-    fn it_starts_counting_again_after_a_reset() {
-        // Given
-        let started = Instant::now();
-        let mut timer = RefreshTimer::new(started, TWO_MINUTES);
-        timer.reset(started + TWO_MINUTES);
+            // Then
+            assert_eq!(interval, Duration::from_millis(100));
+        }
 
-        // When
-        let due = timer.due(started + TWO_MINUTES + Duration::from_secs(1));
+        #[test]
+        fn it_redraws_at_the_normal_pace_when_idle() {
+            // Given
+            let app = crate::test_support::review_and_draft_app();
 
-        // Then
-        assert!(!due);
-    }
+            // When
+            let interval = redraw_interval(&app);
 
-    #[test]
-    fn it_uses_the_configured_interval() {
-        // Given
-        let started = Instant::now();
-        let timer = RefreshTimer::new(started, Duration::from_secs(300));
-
-        // When
-        let due_early = timer.due(started + Duration::from_secs(299));
-        let due_on_time = timer.due(started + Duration::from_secs(300));
-
-        // Then
-        assert!(!due_early);
-        assert!(due_on_time);
-    }
-
-    #[test]
-    fn it_redraws_faster_while_busy() {
-        // Given (the first snapshot is still loading)
-        let app = crate::test_support::app();
-
-        // When
-        let interval = redraw_interval(&app);
-
-        // Then
-        assert_eq!(interval, Duration::from_millis(100));
-    }
-
-    #[test]
-    fn it_redraws_at_the_normal_pace_when_idle() {
-        // Given
-        let app = crate::test_support::review_and_draft_app();
-
-        // When
-        let interval = redraw_interval(&app);
-
-        // Then
-        assert_eq!(interval, Duration::from_millis(250));
+            // Then
+            assert_eq!(interval, Duration::from_millis(250));
+        }
     }
 }

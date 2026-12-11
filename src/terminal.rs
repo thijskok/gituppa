@@ -37,7 +37,7 @@ impl TerminalStatus {
     }
 
     /// Saves the terminal's title, for `restore` to bring back.
-    pub fn start(&mut self, writer: &mut impl Write) -> io::Result<()> {
+    pub fn start(&self, writer: &mut impl Write) -> io::Result<()> {
         writer.write_all(PUSH_TITLE.as_bytes())?;
         writer.flush()
     }
@@ -394,20 +394,8 @@ mod tests {
         }
     }
 
-    mod lifecycle {
+    mod changes {
         use super::*;
-
-        #[test]
-        fn it_saves_the_current_title_on_start() {
-            // Given
-            let mut status = TerminalStatus::new(true, true);
-
-            // When
-            let output = written(|writer| status.start(writer));
-
-            // Then
-            assert_eq!(output, PUSH_TITLE);
-        }
 
         #[test]
         fn it_does_not_rewrite_an_unchanged_title_or_status() {
@@ -440,6 +428,22 @@ mod tests {
                 Some("error")
             );
             assert_eq!(title_in(&output), None);
+        }
+    }
+
+    mod lifecycle {
+        use super::*;
+
+        #[test]
+        fn it_saves_the_current_title_on_start() {
+            // Given
+            let status = TerminalStatus::new(true, true);
+
+            // When
+            let output = written(|writer| status.start(writer));
+
+            // Then
+            assert_eq!(output, PUSH_TITLE);
         }
 
         #[test]

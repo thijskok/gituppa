@@ -25,27 +25,6 @@ pub enum Event {
     Failed(ApiError),
 }
 
-/// Groups a fetch's PRs into a snapshot, with every warning about the token and the fetch.
-pub fn build_snapshot(
-    viewer: &Viewer,
-    kind: TokenKind,
-    fetched: FetchResult,
-    team_requests: bool,
-    now: DateTime<Utc>,
-) -> Snapshot {
-    let mut warnings = scope_warnings(viewer, kind);
-    warnings.extend(viewer.warnings.iter().cloned());
-    warnings.extend(fetched.warnings);
-    Snapshot {
-        login: viewer.login.clone(),
-        org_count: viewer.org_count,
-        fetched_at: now,
-        team_requests,
-        sections: build_sections(fetched.prs),
-        warnings,
-    }
-}
-
 /// Starts the thread that owns the HTTP client. It handles one request at a time and
 /// exits when the request channel closes.
 pub fn spawn(token: Token, cache_path: Option<PathBuf>) -> (Sender<Request>, Receiver<Event>) {
@@ -112,6 +91,27 @@ fn refresh(
     events
 }
 
+/// Groups a fetch's PRs into a snapshot, with every warning about the token and the fetch.
+fn build_snapshot(
+    viewer: &Viewer,
+    kind: TokenKind,
+    fetched: FetchResult,
+    team_requests: bool,
+    now: DateTime<Utc>,
+) -> Snapshot {
+    let mut warnings = scope_warnings(viewer, kind);
+    warnings.extend(viewer.warnings.iter().cloned());
+    warnings.extend(fetched.warnings);
+    Snapshot {
+        login: viewer.login.clone(),
+        org_count: viewer.org_count,
+        fetched_at: now,
+        team_requests,
+        sections: build_sections(fetched.prs),
+        warnings,
+    }
+}
+
 /// Writes the snapshot to the cache, adding a warning to it when that fails.
 fn save_to_cache(mut snapshot: Snapshot, path: Option<&Path>) -> Snapshot {
     if let Some(path) = path
@@ -127,12 +127,12 @@ fn save_to_cache(mut snapshot: Snapshot, path: Option<&Path>) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Group;
+    use crate::model::{Group, Pr};
     use crate::test_support::{now, pr, viewer};
 
     // Tested through build_snapshot: spawn itself needs a live GitHub connection.
 
-    fn fetched(prs: Vec<crate::model::Pr>, warnings: &[&str]) -> FetchResult {
+    fn fetched(prs: Vec<Pr>, warnings: &[&str]) -> FetchResult {
         FetchResult {
             prs,
             warnings: warnings.iter().map(|warning| warning.to_string()).collect(),

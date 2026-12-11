@@ -28,8 +28,6 @@ pub enum Action {
     /// Open this URL in the browser.
     Open(String),
     Refresh,
-    /// Refetch with the new team-requests setting.
-    ToggleTeams,
 }
 
 /// Where the shown snapshot came from.
@@ -134,6 +132,12 @@ impl App {
         self.pr_at(row)
     }
 
+    /// True while the app waits on GitHub: loading the first snapshot, or refreshing.
+    pub fn is_busy(&self) -> bool {
+        let loading = self.snapshot.is_none() && self.error.is_none();
+        loading || self.refreshing
+    }
+
     /// Shows a new snapshot and keeps the selection on the same PR.
     ///
     /// When that PR is gone, the nearest PR row is selected instead.
@@ -148,10 +152,7 @@ impl App {
         self.error = None;
 
         let rows = self.rows();
-        let same_pr = previous_url.and_then(|url| {
-            rows.iter()
-                .position(|row| self.pr_at(*row).is_some_and(|pr| pr.url == url))
-        });
+        let same_pr = previous_url.and_then(|url| self.row_of(&rows, &url));
         let selected = same_pr.or_else(|| nearest_pr_row(&rows, previous_row, Direction::Down));
         self.list_state.select(selected);
     }
@@ -162,13 +163,7 @@ impl App {
         self.refreshing = false;
     }
 
-    /// Returns false when a refresh is already running.
-    /// True while the app waits on GitHub: loading the first snapshot, or refreshing.
-    pub fn is_busy(&self) -> bool {
-        let loading = self.snapshot.is_none() && self.error.is_none();
-        loading || self.refreshing
-    }
-
+    /// Marks a refresh as started. Returns false when one is already running.
     pub fn start_refresh(&mut self) -> bool {
         if self.refreshing {
             return false;
@@ -260,6 +255,12 @@ impl App {
             .map(|entry| &entry.pr)
     }
 
+    /// The row among `rows` that shows the PR at `url`.
+    fn row_of(&self, rows: &[Row], url: &str) -> Option<usize> {
+        rows.iter()
+            .position(|row| self.pr_at(*row).is_some_and(|pr| pr.url == url))
+    }
+
     /// Drops PRs whose repo owner isn't in `orgs`, and groups left empty by that.
     fn keep_configured_orgs(&self, mut snapshot: Snapshot) -> Snapshot {
         if self.orgs.is_empty() {
@@ -326,10 +327,7 @@ impl App {
         let selected_url = self.selected_pr().map(|pr| pr.url.clone());
         self.compact = !self.compact;
         let rows = self.rows();
-        let selected = selected_url.and_then(|url| {
-            rows.iter()
-                .position(|row| self.pr_at(*row).is_some_and(|pr| pr.url == url))
-        });
+        let selected = selected_url.and_then(|url| self.row_of(&rows, &url));
         self.list_state.select(selected);
         Action::None
     }
@@ -342,15 +340,15 @@ impl App {
         if !self.start_refresh() {
             return Action::None;
         }
-        Action::ToggleTeams
+        Action::Refresh
     }
 
     /// Moves to the next PR row in `direction`, staying put at either end.
     fn step(&mut self, direction: Direction) -> Action {
-        let rows = self.rows();
         let Some(current) = self.list_state.selected() else {
             return Action::None;
         };
+        let rows = self.rows();
         let next = match direction {
             Direction::Down => first_pr_row(&rows, current + 1, Direction::Down),
             Direction::Up => current
@@ -367,10 +365,10 @@ impl App {
     ///
     /// The snap prefers the direction of travel.
     fn jump(&mut self, delta: isize) -> Action {
-        let rows = self.rows();
         let Some(current) = self.list_state.selected() else {
             return Action::None;
         };
+        let rows = self.rows();
         let last = rows.len().saturating_sub(1);
         let target = current.saturating_add_signed(delta).min(last);
         let direction = if delta < 0 {
@@ -392,7 +390,6 @@ enum Direction {
 }
 
 impl Direction {
-    /// The opposite direction.
     fn reverse(self) -> Direction {
         match self {
             Direction::Up => Direction::Down,
@@ -449,6 +446,49 @@ mod tests {
             .iter()
             .flat_map(|section| section.entries.iter().map(|entry| entry.pr.url.clone()))
             .collect()
+    }
+
+    mod startup {
+        use super::*;
+
+        #[test]
+        fn it_starts_with_team_requests_from_the_config() {
+            // Given
+            let config = config().with_team_requests();
+
+            // When
+            let app = app_with(&config);
+
+            // Then
+            assert!(app.team_requests);
+        }
+
+        #[test]
+        fn it_warns_about_a_fine_grained_token() {
+            // Given
+            let token = fine_grained_env_token(false);
+
+            // When
+            let app = App::new(&token, &config());
+
+            // Then
+            assert_eq!(
+                app.token_warning.as_deref(),
+                Some("fine-grained token: may only see one org")
+            );
+        }
+
+        #[test]
+        fn it_starts_without_a_snapshot() {
+            // Given
+            let config = config();
+
+            // When
+            let app = app_with(&config);
+
+            // Then
+            assert!(app.snapshot.is_none());
+        }
     }
 
     mod rows {
@@ -820,7 +860,7 @@ mod tests {
         }
 
         #[test]
-        fn it_opens_the_pr_page_outside_review() {
+        fn it_can_open_the_pr_page_of_a_pr_outside_review() {
             // Given
             let mut app = app().showing(two_groups());
             app.press(KeyCode::End);
@@ -939,7 +979,7 @@ mod tests {
             let action = app.press(KeyCode::Char('t'));
 
             // Then
-            assert_eq!(action, Action::ToggleTeams);
+            assert_eq!(action, Action::Refresh);
             assert!(app.team_requests);
         }
 
@@ -1069,6 +1109,61 @@ mod tests {
         }
     }
 
+    mod busy {
+        use super::*;
+
+        #[test]
+        fn it_is_busy_while_the_first_snapshot_loads() {
+            // Given
+            let app = app();
+
+            // When
+            let busy = app.is_busy();
+
+            // Then
+            assert!(busy);
+        }
+
+        #[test]
+        fn it_is_busy_while_refreshing() {
+            // Given
+            let mut app = app().showing(two_groups());
+            app.press(KeyCode::Char('r'));
+
+            // When
+            let busy = app.is_busy();
+
+            // Then
+            assert!(busy);
+        }
+
+        #[test]
+        fn it_is_not_busy_when_idle() {
+            // Given
+            let app = app().showing(two_groups());
+
+            // When
+            let busy = app.is_busy();
+
+            // Then
+            assert!(!busy);
+        }
+
+        #[test]
+        fn it_is_not_busy_after_the_first_fetch_failed() {
+            // Given
+            let mut app = app();
+            app.start_refresh();
+            app.apply_event(offline());
+
+            // When
+            let busy = app.is_busy();
+
+            // Then
+            assert!(!busy);
+        }
+    }
+
     mod viewer {
         use super::*;
 
@@ -1189,104 +1284,6 @@ mod tests {
             // Then
             assert_eq!(action, Action::None);
             assert_eq!(app.selected_url(), Some("a"));
-        }
-    }
-
-    mod startup {
-        use super::*;
-
-        #[test]
-        fn it_starts_with_team_requests_from_the_config() {
-            // Given
-            let config = config().with_team_requests();
-
-            // When
-            let app = app_with(&config);
-
-            // Then
-            assert!(app.team_requests);
-        }
-
-        #[test]
-        fn it_warns_about_a_fine_grained_token() {
-            // Given
-            let token = fine_grained_env_token(false);
-
-            // When
-            let app = App::new(&token, &config());
-
-            // Then
-            assert_eq!(
-                app.token_warning.as_deref(),
-                Some("fine-grained token: may only see one org")
-            );
-        }
-
-        #[test]
-        fn it_starts_without_a_snapshot() {
-            // Given
-            let token = fine_grained_env_token(false);
-
-            // When
-            let app = App::new(&token, &config());
-
-            // Then
-            assert!(app.snapshot.is_none());
-        }
-    }
-
-    mod animating {
-        use super::*;
-
-        #[test]
-        fn it_animates_while_the_first_snapshot_loads() {
-            // Given
-            let app = app();
-
-            // When
-            let animating = app.is_busy();
-
-            // Then
-            assert!(animating);
-        }
-
-        #[test]
-        fn it_animates_while_refreshing() {
-            // Given
-            let mut app = app().showing(two_groups());
-            app.press(KeyCode::Char('r'));
-
-            // When
-            let animating = app.is_busy();
-
-            // Then
-            assert!(animating);
-        }
-
-        #[test]
-        fn it_does_not_animate_when_idle() {
-            // Given
-            let app = app().showing(two_groups());
-
-            // When
-            let animating = app.is_busy();
-
-            // Then
-            assert!(!animating);
-        }
-
-        #[test]
-        fn it_does_not_animate_after_the_first_fetch_failed() {
-            // Given
-            let mut app = app();
-            app.start_refresh();
-            app.apply_event(offline());
-
-            // When
-            let animating = app.is_busy();
-
-            // Then
-            assert!(!animating);
         }
     }
 }

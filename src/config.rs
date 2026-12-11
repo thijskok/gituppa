@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 /// Written on first run, so every option is discoverable. Parses to the defaults.
-pub const TEMPLATE: &str = r#"# GitUppa configuration. Remove the # in front of a line to change it.
+const TEMPLATE: &str = r#"# GitUppa configuration. Remove the # in front of a line to change it.
 
 # Only show PRs from repositories owned by these organisations or users.
 # orgs = ["my-company", "my-username"]
@@ -67,8 +67,21 @@ pub fn path() -> Option<PathBuf> {
     dirs::home_dir().map(|home| home.join(".config").join("gituppa").join("config.toml"))
 }
 
+/// Reads the config. A missing file gets the commented template (best effort) and the
+/// defaults; a file that can't be read or parsed is an error.
+pub fn load(path: &Path) -> Result<Config, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => parse(&text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            write_template(path);
+            Ok(Config::default())
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 /// Reads a config file's text, rejecting unknown keys and too short refresh intervals.
-pub fn parse(text: &str) -> Result<Config, String> {
+fn parse(text: &str) -> Result<Config, String> {
     const MIN_REFRESH_SECONDS: u64 = 30;
     let mut config: Config = toml::from_str(text).map_err(|error| error.message().to_string())?;
     // " acme " or "" would silently filter everything out.
@@ -87,19 +100,6 @@ pub fn parse(text: &str) -> Result<Config, String> {
     Ok(config)
 }
 
-/// Reads the config. A missing file gets the commented template (best effort) and the
-/// defaults; a file that can't be read or parsed is an error.
-pub fn load(path: &Path) -> Result<Config, String> {
-    match fs::read_to_string(path) {
-        Ok(text) => parse(&text),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            write_template(path);
-            Ok(Config::default())
-        }
-        Err(error) => Err(error.to_string()),
-    }
-}
-
 /// Failing to write the template doesn't matter: the defaults still apply.
 fn write_template(path: &Path) {
     if let Some(directory) = path.parent() {
@@ -112,6 +112,77 @@ fn write_template(path: &Path) {
 mod tests {
     use super::*;
     use crate::test_support::{temporary_directory, write_file};
+
+    mod loading {
+        use super::*;
+
+        #[test]
+        fn it_reads_an_existing_file() {
+            // Given
+            let path = write_file(
+                &temporary_directory("config-existing"),
+                "config.toml",
+                "notify = false",
+            );
+
+            // When
+            let config = load(&path).unwrap();
+
+            // Then
+            assert!(!config.notify);
+        }
+
+        #[test]
+        fn it_writes_the_template_and_uses_the_defaults_when_the_file_is_missing() {
+            // Given
+            let path = temporary_directory("config-missing")
+                .join("gituppa")
+                .join("config.toml");
+
+            // When
+            let config = load(&path);
+
+            // Then
+            assert_eq!(config, Ok(Config::default()));
+            assert_eq!(fs::read_to_string(&path).unwrap(), TEMPLATE);
+        }
+
+        #[test]
+        fn it_cannot_load_a_directory_in_place_of_the_file() {
+            // Given
+            let path = temporary_directory("config-directory").join("config.toml");
+            fs::create_dir_all(&path).unwrap();
+
+            // When
+            let result = load(&path);
+
+            // Then
+            assert!(result.is_err());
+            assert!(path.is_dir(), "no template written over it");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn it_cannot_load_from_an_unreadable_folder() {
+            // Given
+            use std::os::unix::fs::PermissionsExt;
+            let directory = temporary_directory("config-locked");
+            let path = write_file(&directory, "config.toml", "notify = false");
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o000)).unwrap();
+            if fs::read_dir(&directory).is_ok() {
+                // Running as root, which ignores permissions: nothing to test here.
+                fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+                return;
+            }
+
+            // When
+            let result = load(&path);
+
+            // Then
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(result.is_err(), "{result:?}");
+        }
+    }
 
     mod parsing {
         use super::*;
@@ -211,77 +282,6 @@ mod tests {
 
             // Then
             assert!(result.is_err());
-        }
-    }
-
-    mod loading {
-        use super::*;
-
-        #[test]
-        fn it_reads_an_existing_file() {
-            // Given
-            let path = write_file(
-                &temporary_directory("config-existing"),
-                "config.toml",
-                "notify = false",
-            );
-
-            // When
-            let config = load(&path).unwrap();
-
-            // Then
-            assert!(!config.notify);
-        }
-
-        #[test]
-        fn it_writes_the_template_and_uses_the_defaults_when_the_file_is_missing() {
-            // Given
-            let path = temporary_directory("config-missing")
-                .join("gituppa")
-                .join("config.toml");
-
-            // When
-            let config = load(&path);
-
-            // Then
-            assert_eq!(config, Ok(Config::default()));
-            assert_eq!(fs::read_to_string(&path).unwrap(), TEMPLATE);
-        }
-
-        #[test]
-        fn it_cannot_load_a_directory_in_place_of_the_file() {
-            // Given
-            let path = temporary_directory("config-directory").join("config.toml");
-            fs::create_dir_all(&path).unwrap();
-
-            // When
-            let result = load(&path);
-
-            // Then
-            assert!(result.is_err());
-            assert!(path.is_dir(), "no template written over it");
-        }
-
-        #[cfg(unix)]
-        #[test]
-        fn it_cannot_load_from_an_unreadable_folder() {
-            // Given
-            use std::os::unix::fs::PermissionsExt;
-            let directory = temporary_directory("config-locked");
-            let path = write_file(&directory, "config.toml", "notify = false");
-            fs::set_permissions(&directory, fs::Permissions::from_mode(0o000)).unwrap();
-            if fs::read_dir(&directory).is_ok() {
-                // Running as root, which ignores permissions: nothing to test here.
-                fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
-                return;
-            }
-
-            // When
-            let result = load(&path);
-
-            // Then
-            fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
-            assert!(result.is_err(), "{result:?}");
         }
     }
 }

@@ -70,6 +70,19 @@ fn snapshot(refreshes: u32, team_requests: bool, now: DateTime<Utc>) -> Snapshot
     }
 }
 
+/// Moves a PR's running checks on by `refreshes` steps, passing CI once they're all done.
+fn run_checks(mut pr: Pr, refreshes: u32) -> Pr {
+    let Some(Checks { done, total }) = pr.checks else {
+        return pr;
+    };
+    let done = (done + refreshes).min(total);
+    pr.checks = Some(Checks { done, total });
+    if done == total {
+        pr.ci = Ci::Success;
+    }
+    pr
+}
+
 /// A dozen PRs that fill every group, with ages relative to `now`.
 fn pull_requests(now: DateTime<Utc>) -> Vec<Pr> {
     let ago = |minutes: i64| now - TimeDelta::minutes(minutes);
@@ -213,19 +226,6 @@ fn pull_requests(now: DateTime<Utc>) -> Vec<Pr> {
     ]
 }
 
-/// Moves a PR's running checks on by `refreshes` steps, passing CI once they're all done.
-fn run_checks(mut pr: Pr, refreshes: u32) -> Pr {
-    let Some(Checks { done, total }) = pr.checks else {
-        return pr;
-    };
-    let done = (done + refreshes).min(total);
-    pr.checks = Some(Checks { done, total });
-    if done == total {
-        pr.ci = Ci::Success;
-    }
-    pr
-}
-
 /// A PR you authored with passing CI, no reviews yet and no conflicts; the list above
 /// changes what each demo PR needs.
 fn pr(repo: &str, number: u64, title: &str, author: &str, updated_at: DateTime<Utc>) -> Pr {
@@ -307,9 +307,12 @@ mod tests {
     }
 
     #[test]
-    fn it_shows_the_demo_login() {
+    fn it_uses_the_demo_login_and_the_team_setting() {
+        // Given
+        let team_requests = true;
+
         // When
-        let snapshot = snapshot(0, true, now());
+        let snapshot = snapshot(0, team_requests, now());
 
         // Then
         assert_eq!(snapshot.login, "you");

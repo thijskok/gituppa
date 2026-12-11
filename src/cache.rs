@@ -64,8 +64,8 @@ pub fn save(path: &Path, snapshot: &Snapshot) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Group;
-    use crate::test_support::{pr, snapshot_of, temporary_directory, write_file};
+    use crate::model::{Group, Reason};
+    use crate::test_support::{pr, section, snapshot_of, temporary_directory, write_file};
 
     fn saved_snapshot() -> Snapshot {
         snapshot_of(vec![pr("a").review_requested(), pr("b").failing_ci()])
@@ -108,10 +108,7 @@ mod tests {
         fn it_regroups_prs_with_the_current_rules_on_load() {
             // Given (stored under MERGE, as an older rule set might have, but CI is failing)
             let stale = Snapshot {
-                sections: vec![crate::test_support::section(
-                    Group::Merge,
-                    vec![pr("a").failing_ci()],
-                )],
+                sections: vec![section(Group::Merge, vec![pr("a").failing_ci()])],
                 ..saved_snapshot()
             };
             let path = temporary_directory("cache-regroup").join("cache.json");
@@ -122,10 +119,7 @@ mod tests {
 
             // Then
             assert_eq!(loaded.sections[0].group, Group::Fix);
-            assert_eq!(
-                loaded.sections[0].entries[0].reason,
-                crate::model::Reason::CiFailing
-            );
+            assert_eq!(loaded.sections[0].entries[0].reason, Reason::CiFailing);
         }
     }
 
@@ -178,7 +172,7 @@ mod tests {
 
         #[test]
         fn it_ignores_a_file_that_stored_groups_instead_of_prs() {
-            // Given (before the cleanup, the cache stored classified sections)
+            // Given (an older cache stored grouped sections)
             let text = r#"{"login":"tkok","org_count":2,"fetched_at":"2026-12-06T12:00:00Z","team_requests":false,
                 "sections":[{"group":"Build","prs":[]}],"warnings":[]}"#;
 
