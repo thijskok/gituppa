@@ -1,6 +1,6 @@
 {
   "data": {
-    "needsReview": {
+    "reviewRequested": {
       "nodes": [
         {
           "url": "https://github.com/acme/api/pull/812",
@@ -88,7 +88,7 @@
         }
       ]
     },
-    "mine": {
+    "authored": {
       "nodes": [
         {
           "url": "https://github.com/globex/site/pull/8",

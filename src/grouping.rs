@@ -2,7 +2,50 @@ use std::collections::HashMap;
 
 use crate::model::{Ci, Entry, Group, Mergeable, Pr, Reason, ReviewDecision, Section, Source};
 
-/// Decides whose turn it is: the first matching rule wins (see the v2 spec, Rules).
+/// Merges, classifies and sorts PRs into the non-empty groups, in display order.
+///
+/// A PR found by several searches shows once. Each group lists its newest PRs first.
+pub fn build_sections(prs: Vec<Pr>) -> Vec<Section> {
+    let mut sections: Vec<Section> = group_entries(merge_by_url(prs))
+        .into_iter()
+        .map(|(group, mut entries)| {
+            entries.sort_by_key(|entry| std::cmp::Reverse(entry.pr.updated_at));
+            Section { group, entries }
+        })
+        .collect();
+    sections.sort_by_key(|section| section.group);
+    sections
+}
+
+/// One PR per URL, with the sources of every search that found it, sorted and deduplicated.
+fn merge_by_url(prs: Vec<Pr>) -> HashMap<String, Pr> {
+    let mut by_url: HashMap<String, Pr> = HashMap::new();
+    for pr in prs {
+        match by_url.get_mut(&pr.url) {
+            Some(existing) => existing.sources.extend(pr.sources),
+            None => {
+                by_url.insert(pr.url.clone(), pr);
+            }
+        }
+    }
+    for pr in by_url.values_mut() {
+        pr.sources.sort();
+        pr.sources.dedup();
+    }
+    by_url
+}
+
+/// Classifies each PR and collects the entries per group, in no particular order.
+fn group_entries(by_url: HashMap<String, Pr>) -> HashMap<Group, Vec<Entry>> {
+    let mut groups: HashMap<Group, Vec<Entry>> = HashMap::new();
+    for pr in by_url.into_values() {
+        let (group, reason) = classify(&pr);
+        groups.entry(group).or_default().push(Entry { pr, reason });
+    }
+    groups
+}
+
+/// Decides whose turn it is: the first matching rule wins.
 pub fn classify(pr: &Pr) -> (Group, Reason) {
     // Your own PR can carry a team review request (CODEOWNERS); that isn't yours to review.
     let asked_to_review =
@@ -17,21 +60,6 @@ pub fn classify(pr: &Pr) -> (Group, Reason) {
         return (Group::Review, Reason::NewCommits);
     }
     (Group::Waiting, Reason::Reviewed)
-}
-
-/// Merges, classifies and sorts PRs into the non-empty groups, in display order.
-///
-/// A PR found by several searches shows once. Each group lists its newest PRs first.
-pub fn build_sections(prs: Vec<Pr>) -> Vec<Section> {
-    let mut sections: Vec<Section> = group_entries(merge_by_url(prs))
-        .into_iter()
-        .map(|(group, mut entries)| {
-            entries.sort_by_key(|entry| std::cmp::Reverse(entry.pr.updated_at));
-            Section { group, entries }
-        })
-        .collect();
-    sections.sort_by_key(|section| section.group);
-    sections
 }
 
 /// Rules for PRs you authored or are assigned to, in priority order.
@@ -83,38 +111,93 @@ fn has_new_commits(pr: &Pr) -> bool {
     )
 }
 
-/// One PR per URL, with the sources of every search that found it.
-fn merge_by_url(prs: Vec<Pr>) -> HashMap<String, Pr> {
-    let mut by_url: HashMap<String, Pr> = HashMap::new();
-    for pr in prs {
-        match by_url.get_mut(&pr.url) {
-            Some(existing) => existing.sources.extend(pr.sources),
-            None => {
-                by_url.insert(pr.url.clone(), pr);
-            }
-        }
-    }
-    by_url
-}
-
-/// Classifies each PR and collects the entries per group, in no particular order.
-fn group_entries(by_url: HashMap<String, Pr>) -> HashMap<Group, Vec<Entry>> {
-    let mut groups: HashMap<Group, Vec<Entry>> = HashMap::new();
-    for mut pr in by_url.into_values() {
-        pr.sources.sort();
-        pr.sources.dedup();
-        let (group, reason) = classify(&pr);
-        groups.entry(group).or_default().push(Entry { pr, reason });
-    }
-    groups
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::pr;
 
-    mod review {
+    mod sections {
+        use super::*;
+
+        #[test]
+        fn it_merges_a_pr_found_by_several_searches_into_one_entry() {
+            // Given
+            let assigned = pr("a").assigned();
+            let requested = pr("a").review_requested();
+
+            // When
+            let sections = build_sections(vec![assigned, requested]);
+
+            // Then
+            assert_eq!(sections.len(), 1);
+            assert_eq!(sections[0].group, Group::Review);
+            assert_eq!(sections[0].entries.len(), 1);
+            assert_eq!(
+                sections[0].entries[0].pr.sources,
+                vec![Source::ReviewRequested, Source::Assigned]
+            );
+        }
+
+        #[test]
+        fn it_orders_groups_by_next_action_and_leaves_out_empty_ones() {
+            // Given
+            let running = pr("w").pending_ci();
+            let failing = pr("f").failing_ci();
+
+            // When
+            let sections = build_sections(vec![running, failing]);
+
+            // Then
+            let groups: Vec<Group> = sections.iter().map(|section| section.group).collect();
+            assert_eq!(groups, vec![Group::Fix, Group::Waiting]);
+        }
+
+        #[test]
+        fn it_puts_prs_ready_to_merge_above_review_requests() {
+            // Given
+            let to_review = pr("r").review_requested();
+            let ready = pr("m").approved().mergeable();
+
+            // When
+            let sections = build_sections(vec![to_review, ready]);
+
+            // Then
+            let groups: Vec<Group> = sections.iter().map(|section| section.group).collect();
+            assert_eq!(groups, vec![Group::Merge, Group::Review]);
+        }
+
+        #[test]
+        fn it_puts_the_most_recently_updated_pr_first_within_a_group() {
+            // Given
+            let older = pr("older").failing_ci().updated_minutes_ago(90);
+            let newer = pr("newer").failing_ci().updated_minutes_ago(5);
+
+            // When
+            let sections = build_sections(vec![older, newer]);
+
+            // Then
+            let urls: Vec<&str> = sections[0]
+                .entries
+                .iter()
+                .map(|entry| entry.pr.url.as_str())
+                .collect();
+            assert_eq!(urls, vec!["newer", "older"]);
+        }
+
+        #[test]
+        fn it_keeps_the_reason_next_to_each_pr() {
+            // Given
+            let conflicting = pr("a").conflicting();
+
+            // When
+            let sections = build_sections(vec![conflicting]);
+
+            // Then
+            assert_eq!(sections[0].entries[0].reason, Reason::Conflicts);
+        }
+    }
+
+    mod others_prs {
         use super::*;
 
         #[test]
@@ -353,87 +436,6 @@ mod tests {
 
             // Then
             assert_eq!(placement, (Group::Build, Reason::Commented));
-        }
-    }
-
-    mod sections {
-        use super::*;
-
-        #[test]
-        fn it_merges_a_pr_found_by_several_searches_into_one_entry() {
-            // Given
-            let assigned = pr("a").assigned();
-            let requested = pr("a").review_requested();
-
-            // When
-            let sections = build_sections(vec![assigned, requested]);
-
-            // Then
-            assert_eq!(sections.len(), 1);
-            assert_eq!(sections[0].group, Group::Review);
-            assert_eq!(sections[0].entries.len(), 1);
-            assert_eq!(
-                sections[0].entries[0].pr.sources,
-                vec![Source::ReviewRequested, Source::Assigned]
-            );
-        }
-
-        #[test]
-        fn it_orders_groups_by_next_action_and_leaves_out_empty_ones() {
-            // Given
-            let running = pr("w").pending_ci();
-            let failing = pr("f").failing_ci();
-
-            // When
-            let sections = build_sections(vec![running, failing]);
-
-            // Then
-            let groups: Vec<Group> = sections.iter().map(|section| section.group).collect();
-            assert_eq!(groups, vec![Group::Fix, Group::Waiting]);
-        }
-
-        #[test]
-        fn it_puts_prs_ready_to_merge_above_review_requests() {
-            // Given
-            let to_review = pr("r").review_requested();
-            let ready = pr("m").approved().mergeable();
-
-            // When
-            let sections = build_sections(vec![to_review, ready]);
-
-            // Then
-            let groups: Vec<Group> = sections.iter().map(|section| section.group).collect();
-            assert_eq!(groups, vec![Group::Merge, Group::Review]);
-        }
-
-        #[test]
-        fn it_puts_the_most_recently_updated_pr_first_within_a_group() {
-            // Given
-            let older = pr("older").failing_ci().updated_minutes_ago(90);
-            let newer = pr("newer").failing_ci().updated_minutes_ago(5);
-
-            // When
-            let sections = build_sections(vec![older, newer]);
-
-            // Then
-            let urls: Vec<&str> = sections[0]
-                .entries
-                .iter()
-                .map(|entry| entry.pr.url.as_str())
-                .collect();
-            assert_eq!(urls, vec!["newer", "older"]);
-        }
-
-        #[test]
-        fn it_keeps_the_reason_next_to_each_pr() {
-            // Given
-            let conflicting = pr("a").conflicting();
-
-            // When
-            let sections = build_sections(vec![conflicting]);
-
-            // Then
-            assert_eq!(sections[0].entries[0].reason, Reason::Conflicts);
         }
     }
 }

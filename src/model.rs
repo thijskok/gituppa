@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// What to do next with a PR. Declaration order is display order: the quickest win
-/// first, then whatever blocks others, then your own work.
+/// first, then whatever blocks others, then your own work, then what waits on others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Group {
     Merge,
@@ -191,8 +191,20 @@ pub struct Snapshot {
 mod tests {
     use super::*;
 
-    fn labels(reasons: &[Reason]) -> Vec<&'static str> {
+    fn labels_of(reasons: &[Reason]) -> Vec<&'static str> {
         reasons.iter().map(|reason| reason.label()).collect()
+    }
+
+    #[test]
+    fn it_labels_the_reason_to_merge() {
+        // Given
+        let reasons = [Reason::Ready];
+
+        // When
+        let labels = labels_of(&reasons);
+
+        // Then
+        assert_eq!(labels, ["ready"]);
     }
 
     #[test]
@@ -201,7 +213,7 @@ mod tests {
         let reasons = [Reason::ReviewRequested, Reason::NewCommits];
 
         // When
-        let labels = labels(&reasons);
+        let labels = labels_of(&reasons);
 
         // Then
         assert_eq!(labels, ["first review", "new commits"]);
@@ -217,22 +229,10 @@ mod tests {
         ];
 
         // When
-        let labels = labels(&reasons);
+        let labels = labels_of(&reasons);
 
         // Then
         assert_eq!(labels, ["CI failing", "changes requested", "conflicts"]);
-    }
-
-    #[test]
-    fn it_labels_the_reason_to_merge() {
-        // Given
-        let reasons = [Reason::Ready];
-
-        // When
-        let labels = labels(&reasons);
-
-        // Then
-        assert_eq!(labels, ["ready"]);
     }
 
     #[test]
@@ -241,7 +241,7 @@ mod tests {
         let reasons = [Reason::Draft, Reason::NoReviewer, Reason::Commented];
 
         // When
-        let labels = labels(&reasons);
+        let labels = labels_of(&reasons);
 
         // Then
         assert_eq!(labels, ["draft", "no reviewer yet", "commented"]);
@@ -259,7 +259,7 @@ mod tests {
         ];
 
         // When
-        let labels = labels(&reasons);
+        let labels = labels_of(&reasons);
 
         // Then
         assert_eq!(

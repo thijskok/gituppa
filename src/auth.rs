@@ -75,6 +75,11 @@ pub struct Token {
     pub gh_available: bool,
 }
 
+/// Finds a token in the real environment and gh.
+pub fn resolve_from_system() -> Option<Token> {
+    resolve(|name| std::env::var(name).ok(), gh_token)
+}
+
 /// Finds a token: `GITHUB_TOKEN`, then `GH_TOKEN`, then the gh login. Empty variables are
 /// skipped. The lookups are passed in so tests don't touch the real environment.
 pub fn resolve(
@@ -105,13 +110,8 @@ pub fn resolve(
     })
 }
 
-/// Finds a token in the real environment and gh.
-pub fn resolve_from_system() -> Option<Token> {
-    resolve(|name| std::env::var(name).ok(), gh_token)
-}
-
 /// Runs `gh auth token`. None when gh is missing, fails, or prints nothing.
-pub fn gh_token() -> Option<String> {
+fn gh_token() -> Option<String> {
     let output = Command::new("gh").args(["auth", "token"]).output().ok()?;
     if !output.status.success() {
         return None;
@@ -155,13 +155,6 @@ mod tests {
 
     fn no_gh() -> Option<String> {
         None
-    }
-
-    /// The kind of a token found in GITHUB_TOKEN.
-    fn kind_of(value: &str) -> TokenKind {
-        resolve(env_with(&[("GITHUB_TOKEN", value)]), no_gh)
-            .unwrap()
-            .kind
     }
 
     mod resolving {
@@ -265,7 +258,7 @@ mod tests {
             let value = "gho_1";
 
             // When
-            let kind = kind_of(value);
+            let kind = TokenKind::from_token(value);
 
             // Then
             assert_eq!(kind, TokenKind::OAuth);
@@ -277,7 +270,7 @@ mod tests {
             let value = "ghp_1";
 
             // When
-            let kind = kind_of(value);
+            let kind = TokenKind::from_token(value);
 
             // Then
             assert_eq!(kind, TokenKind::Classic);
@@ -289,7 +282,7 @@ mod tests {
             let value = "github_pat_1";
 
             // When
-            let kind = kind_of(value);
+            let kind = TokenKind::from_token(value);
 
             // Then
             assert_eq!(kind, TokenKind::FineGrained);
@@ -301,7 +294,7 @@ mod tests {
             let value = "ghs_1";
 
             // When
-            let kind = kind_of(value);
+            let kind = TokenKind::from_token(value);
 
             // Then
             assert_eq!(kind, TokenKind::Installation);
@@ -313,7 +306,7 @@ mod tests {
             let value = "abc";
 
             // When
-            let kind = kind_of(value);
+            let kind = TokenKind::from_token(value);
 
             // Then
             assert_eq!(kind, TokenKind::Unknown);

@@ -26,18 +26,18 @@ query {
 }
 "#;
 
-/// One request, four searches. Each alias is parsed into its own source group.
+/// One request, four searches. Each alias tags its PRs with one `Source`.
 pub const PR_QUERY: &str = r#"
 query(
   $login: String!
-  $needsReview: String!
+  $reviewRequested: String!
   $assigned: String!
-  $mine: String!
+  $authored: String!
   $reviewed: String!
 ) {
-  needsReview: search(query: $needsReview, type: ISSUE, first: 50) { nodes { ...PrFields } }
+  reviewRequested: search(query: $reviewRequested, type: ISSUE, first: 50) { nodes { ...PrFields } }
   assigned: search(query: $assigned, type: ISSUE, first: 50) { nodes { ...PrFields } }
-  mine: search(query: $mine, type: ISSUE, first: 50) { nodes { ...PrFields } }
+  authored: search(query: $authored, type: ISSUE, first: 50) { nodes { ...PrFields } }
   reviewed: search(query: $reviewed, type: ISSUE, first: 50) { nodes { ...PrFields } }
 }
 

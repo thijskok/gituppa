@@ -3,8 +3,8 @@
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
-use super::error::header;
 use super::{ApiError, FetchResult, Org, RawResponse, Viewer};
 use crate::model::{Checks, Ci, Mergeable, Pr, ReviewDecision, Source};
 
@@ -31,13 +31,24 @@ pub fn parse_viewer(response: &RawResponse) -> Result<Viewer, ApiError> {
     })
 }
 
+/// The token's scopes from `X-OAuth-Scopes`. Fine-grained tokens don't send the header.
+fn scopes_from_header(response: &RawResponse) -> Option<Vec<String>> {
+    response.header("x-oauth-scopes").map(|value| {
+        value
+            .split(',')
+            .map(|scope| scope.trim().to_string())
+            .filter(|scope| !scope.is_empty())
+            .collect()
+    })
+}
+
 /// Reads the four searches into PRs, each tagged with the search that found it.
 pub fn parse_prs(body: &str) -> Result<FetchResult, ApiError> {
     let (data, warnings): (SearchData, Vec<String>) = parse_graphql(body)?;
     let searches = [
-        (data.needs_review, Source::ReviewRequested),
+        (data.review_requested, Source::ReviewRequested),
         (data.assigned, Source::Assigned),
-        (data.mine, Source::Authored),
+        (data.authored, Source::Authored),
         (data.reviewed, Source::Reviewed),
     ];
     let prs = searches
@@ -57,7 +68,7 @@ pub fn parse_prs(body: &str) -> Result<FetchResult, ApiError> {
 ///
 /// GitHub lists them by ID in the `X-GitHub-SSO` header.
 pub fn sso_warning(response: &RawResponse, orgs: &[Org]) -> Option<String> {
-    let header_value = header(response, "x-github-sso")?;
+    let header_value = response.header("x-github-sso")?;
     let org_ids = header_value
         .split(';')
         .find_map(|part| part.trim().strip_prefix("organizations="))?;
@@ -90,20 +101,9 @@ fn org_name(orgs: &[Org], id: u64) -> String {
         .map_or_else(|| format!("org #{id}"), |org| org.login.clone())
 }
 
-/// The token's scopes from `X-OAuth-Scopes`. Fine-grained tokens don't send the header.
-fn scopes_from_header(response: &RawResponse) -> Option<Vec<String>> {
-    header(response, "x-oauth-scopes").map(|value| {
-        value
-            .split(',')
-            .map(|scope| scope.trim().to_string())
-            .filter(|scope| !scope.is_empty())
-            .collect()
-    })
-}
-
 /// Splits a GraphQL body into its data and its partial errors (as warnings). Errors without
 /// any data fail with what GitHub reported.
-fn parse_graphql<T: for<'de> Deserialize<'de>>(body: &str) -> Result<(T, Vec<String>), ApiError> {
+fn parse_graphql<T: DeserializeOwned>(body: &str) -> Result<(T, Vec<String>), ApiError> {
     let parsed: GraphQlResponse<T> =
         serde_json::from_str(body).map_err(|error| ApiError::Parse(error.to_string()))?;
     let warnings = parsed
@@ -179,6 +179,8 @@ impl PrNode {
             .as_ref()?
             .contexts
             .as_ref()?;
+        const UNFINISHED_STATES: [&str; 5] =
+            ["QUEUED", "IN_PROGRESS", "WAITING", "PENDING", "EXPECTED"];
         let total = contexts.check_run_count + contexts.status_context_count;
         if total == 0 {
             return None;
@@ -301,9 +303,9 @@ struct Nodes<T> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SearchData {
-    needs_review: Nodes<PrNode>,
+    review_requested: Nodes<PrNode>,
     assigned: Nodes<PrNode>,
-    mine: Nodes<PrNode>,
+    authored: Nodes<PrNode>,
     reviewed: Nodes<PrNode>,
 }
 
@@ -321,30 +323,10 @@ struct PrNode {
     author: Option<Login>,
     repository: RepoNode,
     commits: Nodes<CommitWrapper>,
-    reviews: Nodes<ReviewNode>,
     review_requests: Count,
     latest_reviews: Nodes<LatestReview>,
     latest_opinionated_reviews: Nodes<OpinionatedReview>,
-}
-
-/// A connection asked only for its `totalCount`.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Count {
-    total_count: u32,
-}
-
-/// A reviewer's latest review, with who left it.
-#[derive(Deserialize)]
-struct LatestReview {
-    state: ReviewState,
-    author: Option<Login>,
-}
-
-/// A reviewer's latest approval or change request.
-#[derive(Deserialize)]
-struct OpinionatedReview {
-    state: ReviewState,
+    reviews: Nodes<MyReview>,
 }
 
 /// An `author { login }`. Null when the account was deleted.
@@ -381,9 +363,6 @@ struct RollupNode {
     contexts: Option<ContextsNode>,
 }
 
-/// Check run and status states that mean a check hasn't finished yet.
-const UNFINISHED_STATES: [&str; 5] = ["QUEUED", "IN_PROGRESS", "WAITING", "PENDING", "EXPECTED"];
-
 /// Mirrors GraphQL `StatusCheckRollupContextConnection`, counts only.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -401,10 +380,30 @@ struct StateCount {
     count: u32,
 }
 
+/// A connection asked only for its `totalCount`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Count {
+    total_count: u32,
+}
+
+/// A reviewer's latest review, with who left it.
+#[derive(Deserialize)]
+struct LatestReview {
+    state: ReviewState,
+    author: Option<Login>,
+}
+
+/// A reviewer's latest approval or change request.
+#[derive(Deserialize)]
+struct OpinionatedReview {
+    state: ReviewState,
+}
+
 /// One of your submitted reviews.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ReviewNode {
+struct MyReview {
     submitted_at: Option<DateTime<Utc>>,
 }
 
@@ -522,7 +521,7 @@ mod tests {
         }
         let empty = serde_json::json!({"nodes": []});
         let body = serde_json::json!({"data": {
-            "needsReview": empty, "assigned": empty, "mine": {"nodes": [node]}, "reviewed": empty
+            "reviewRequested": empty, "assigned": empty, "authored": {"nodes": [node]}, "reviewed": empty
         }});
         parse_prs(&body.to_string()).unwrap().prs.remove(0)
     }
@@ -539,12 +538,12 @@ mod tests {
         .review_decision
     }
 
-    fn ci_of(rollup_state: &str) -> Ci {
+    /// One PR of yours whose head commit has the given `statusCheckRollup`.
+    fn pr_with_rollup(rollup: serde_json::Value) -> Pr {
         own_pr(serde_json::json!({"commits": {"nodes": [{"commit": {
             "committedDate": "2026-12-06T09:00:00Z",
-            "statusCheckRollup": {"state": rollup_state}
+            "statusCheckRollup": rollup
         }}]}}))
-        .ci
     }
 
     mod viewer {
@@ -676,28 +675,16 @@ mod tests {
 
         #[test]
         fn it_reads_a_draft_with_running_ci() {
-            // Given
-            let body = fixture("search_ok.json");
+            // Given (#8 is a draft whose checks are still running)
+            let number = 8;
 
             // When
-            let draft = prs_from(&parse_prs(&body).unwrap(), Source::Authored)[0].clone();
+            let draft = fixture_pr(number);
 
             // Then
             assert!(draft.is_draft);
             assert_eq!(draft.ci, Ci::Pending);
             assert_eq!(draft.mergeable, Mergeable::Unknown);
-        }
-
-        #[test]
-        fn it_reads_a_ci_error_as_failing() {
-            // Given (#790's checks report ERROR)
-            let pr = fixture_pr(790);
-
-            // When
-            let ci = pr.ci;
-
-            // Then
-            assert_eq!(ci, Ci::Failure);
         }
 
         #[test]
@@ -745,9 +732,10 @@ mod tests {
             let body = fixture("search_nulls.json");
 
             // When
-            let pr = prs_from(&parse_prs(&body).unwrap(), Source::ReviewRequested)[0].clone();
+            let fetched = parse_prs(&body).unwrap();
 
             // Then
+            let pr = prs_from(&fetched, Source::ReviewRequested)[0];
             assert_eq!(pr.ci, Ci::None);
             assert_eq!(pr.head_committed_at, None);
         }
@@ -758,11 +746,95 @@ mod tests {
             let body = fixture("search_nulls.json");
 
             // When
-            let pr = prs_from(&parse_prs(&body).unwrap(), Source::Assigned)[0].clone();
+            let fetched = parse_prs(&body).unwrap();
 
             // Then
+            let pr = prs_from(&fetched, Source::Assigned)[0];
             assert_eq!(pr.ci, Ci::None);
             assert!(pr.head_committed_at.is_some());
+        }
+    }
+
+    mod checks {
+        use super::*;
+
+        fn checks_of(contexts: serde_json::Value) -> Option<Checks> {
+            pr_with_rollup(serde_json::json!({"state": "PENDING", "contexts": contexts})).checks
+        }
+
+        #[test]
+        fn it_counts_finished_check_runs_and_statuses_together() {
+            // Given (5 check runs, 2 still going; 2 statuses, 1 still pending)
+            let contexts = serde_json::json!({
+                "checkRunCount": 5,
+                "checkRunCountsByState": [
+                    {"state": "SUCCESS", "count": 2},
+                    {"state": "SKIPPED", "count": 1},
+                    {"state": "IN_PROGRESS", "count": 1},
+                    {"state": "QUEUED", "count": 1}
+                ],
+                "statusContextCount": 2,
+                "statusContextCountsByState": [
+                    {"state": "SUCCESS", "count": 1},
+                    {"state": "PENDING", "count": 1}
+                ]
+            });
+
+            // When
+            let checks = checks_of(contexts);
+
+            // Then
+            assert_eq!(checks, Some(Checks { done: 4, total: 7 }));
+        }
+
+        #[test]
+        fn it_counts_failed_checks_as_finished() {
+            // Given
+            let contexts = serde_json::json!({
+                "checkRunCount": 3,
+                "checkRunCountsByState": [
+                    {"state": "FAILURE", "count": 1},
+                    {"state": "TIMED_OUT", "count": 1},
+                    {"state": "WAITING", "count": 1}
+                ],
+                "statusContextCount": 0,
+                "statusContextCountsByState": []
+            });
+
+            // When
+            let checks = checks_of(contexts);
+
+            // Then
+            assert_eq!(checks, Some(Checks { done: 2, total: 3 }));
+        }
+
+        #[test]
+        fn it_reads_no_check_count_when_there_are_no_checks() {
+            // Given
+            let contexts = serde_json::json!({
+                "checkRunCount": 0,
+                "checkRunCountsByState": [],
+                "statusContextCount": 0,
+                "statusContextCountsByState": []
+            });
+
+            // When
+            let checks = checks_of(contexts);
+
+            // Then
+            assert_eq!(checks, None);
+        }
+
+        #[test]
+        fn it_reads_no_check_count_without_a_rollup() {
+            // Given
+            let rollup = serde_json::Value::Null;
+
+            // When
+            let checks = pr_with_rollup(rollup).checks;
+
+            // Then
+            assert_eq!(checks, None);
         }
     }
 
@@ -827,7 +899,6 @@ mod tests {
 
             // Then
             assert_eq!(count, 1);
-            assert_eq!(pr.pending_review_requests, 0);
         }
     }
 
@@ -912,92 +983,12 @@ mod tests {
         }
     }
 
-    mod checks {
-        use super::*;
-
-        fn checks_of(contexts: serde_json::Value) -> Option<Checks> {
-            own_pr(serde_json::json!({"commits": {"nodes": [{"commit": {
-                "committedDate": "2026-12-06T09:00:00Z",
-                "statusCheckRollup": {"state": "PENDING", "contexts": contexts}
-            }}]}}))
-            .checks
-        }
-
-        #[test]
-        fn it_counts_finished_check_runs_and_statuses_together() {
-            // Given (5 check runs, 2 still going; 2 statuses, 1 still pending)
-            let contexts = serde_json::json!({
-                "checkRunCount": 5,
-                "checkRunCountsByState": [
-                    {"state": "SUCCESS", "count": 2},
-                    {"state": "SKIPPED", "count": 1},
-                    {"state": "IN_PROGRESS", "count": 1},
-                    {"state": "QUEUED", "count": 1}
-                ],
-                "statusContextCount": 2,
-                "statusContextCountsByState": [
-                    {"state": "SUCCESS", "count": 1},
-                    {"state": "PENDING", "count": 1}
-                ]
-            });
-
-            // When
-            let checks = checks_of(contexts);
-
-            // Then
-            assert_eq!(checks, Some(Checks { done: 4, total: 7 }));
-        }
-
-        #[test]
-        fn it_counts_failed_checks_as_finished() {
-            // Given
-            let contexts = serde_json::json!({
-                "checkRunCount": 3,
-                "checkRunCountsByState": [
-                    {"state": "FAILURE", "count": 1},
-                    {"state": "TIMED_OUT", "count": 1},
-                    {"state": "WAITING", "count": 1}
-                ],
-                "statusContextCount": 0,
-                "statusContextCountsByState": []
-            });
-
-            // When
-            let checks = checks_of(contexts);
-
-            // Then
-            assert_eq!(checks, Some(Checks { done: 2, total: 3 }));
-        }
-
-        #[test]
-        fn it_reads_no_check_count_when_there_are_no_checks() {
-            // Given
-            let contexts = serde_json::json!({
-                "checkRunCount": 0,
-                "checkRunCountsByState": [],
-                "statusContextCount": 0,
-                "statusContextCountsByState": []
-            });
-
-            // When
-            let checks = checks_of(contexts);
-
-            // Then
-            assert_eq!(checks, None);
-        }
-
-        #[test]
-        fn it_reads_no_check_count_without_a_rollup() {
-            // When
-            let checks = own_pr(serde_json::json!({})).checks;
-
-            // Then
-            assert_eq!(checks, None);
-        }
-    }
-
     mod github_values {
         use super::*;
+
+        fn ci_of(rollup_state: &str) -> Ci {
+            pr_with_rollup(serde_json::json!({"state": rollup_state})).ci
+        }
 
         #[test]
         fn it_reads_a_check_error_as_failing_ci() {

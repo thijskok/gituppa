@@ -1,6 +1,6 @@
 {
   "data": {
-    "needsReview": {
+    "reviewRequested": {
       "nodes": [
         null,
         {
@@ -76,7 +76,7 @@
         }
       ]
     },
-    "mine": {
+    "authored": {
       "nodes": []
     },
     "reviewed": {

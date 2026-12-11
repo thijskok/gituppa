@@ -8,11 +8,12 @@ use serde_json::json;
 
 use crate::auth::TokenKind;
 use crate::model::{Pr, Source};
-pub use error::{ApiError, check_response, error_chain};
-pub use parse::{parse_prs, parse_viewer, sso_warning};
+pub use error::ApiError;
+use error::{check_response, error_chain};
+use parse::{parse_prs, parse_viewer, sso_warning};
 use query::{PR_QUERY, VIEWER_QUERY, search_query};
 
-pub const GRAPHQL_URL: &str = "https://api.github.com/graphql";
+const GRAPHQL_URL: &str = "https://api.github.com/graphql";
 
 /// An org the viewer belongs to.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +52,16 @@ pub struct RawResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: String,
+}
+
+impl RawResponse {
+    /// The value of a header, looked up by its lowercase name.
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(header_name, _)| header_name == name)
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 /// Warnings for scopes the search needs but the token lacks. Only OAuth and classic tokens
@@ -107,9 +118,9 @@ impl Client {
             "query": PR_QUERY,
             "variables": {
                 "login": viewer.login,
-                "needsReview": search_query(Source::ReviewRequested, team_requests),
+                "reviewRequested": search_query(Source::ReviewRequested, team_requests),
                 "assigned": search_query(Source::Assigned, team_requests),
-                "mine": search_query(Source::Authored, team_requests),
+                "authored": search_query(Source::Authored, team_requests),
                 "reviewed": search_query(Source::Reviewed, team_requests),
             }
         });
