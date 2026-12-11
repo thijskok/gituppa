@@ -66,7 +66,7 @@ PRs are grouped by what you do next. Each PR appears once, and the STATUS column
 
 "Your PR" means you opened it or it is assigned to you. Empty groups are hidden.
 
-CI: `✓` passing, `✗` failing, `⟳` running, `·` no checks. Colors come from your terminal theme.
+CI: `✓` passing, `✗` failing, `·` no checks. While CI runs it shows how many checks have finished, such as `4/7`, or `⟳` when GitHub gives no count. Colors come from your terminal theme.
 
 ## Keys
 

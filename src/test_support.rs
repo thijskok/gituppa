@@ -16,7 +16,9 @@ use crate::auth::{Token, TokenKind, TokenSource};
 use crate::config::Config;
 use crate::github::{Org, RawResponse, Viewer};
 use crate::grouping::{build_sections, classify};
-use crate::model::{Ci, Entry, Group, Mergeable, Pr, ReviewDecision, Section, Snapshot, Source};
+use crate::model::{
+    Checks, Ci, Entry, Group, Mergeable, Pr, ReviewDecision, Section, Snapshot, Source,
+};
 
 /// A fixed "now", so ages in tests are stable.
 pub fn now() -> DateTime<Utc> {
@@ -41,6 +43,7 @@ pub fn pr(url: &str) -> Pr {
         is_draft: false,
         updated_at: now() - Duration::minutes(1),
         ci: Ci::Success,
+        checks: None,
         review_decision: ReviewDecision::None,
         pending_review_requests: 0,
         review_count: 0,
@@ -64,6 +67,13 @@ impl Pr {
 
     pub fn pending_ci(mut self) -> Self {
         self.ci = Ci::Pending;
+        self
+    }
+
+    /// CI running, with `done` of `total` checks finished.
+    pub fn running_checks(mut self, done: u32, total: u32) -> Self {
+        self.ci = Ci::Pending;
+        self.checks = Some(Checks { done, total });
         self
     }
 

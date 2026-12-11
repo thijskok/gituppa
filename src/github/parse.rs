@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::error::header;
 use super::{ApiError, FetchResult, Org, RawResponse, Viewer};
-use crate::model::{Ci, Mergeable, Pr, ReviewDecision, Source};
+use crate::model::{Checks, Ci, Mergeable, Pr, ReviewDecision, Source};
 
 /// Reads the viewer query: login, orgs, token scopes and any partial errors.
 pub fn parse_viewer(response: &RawResponse) -> Result<Viewer, ApiError> {
@@ -126,6 +126,7 @@ impl PrNode {
     /// The model's view of this PR, found by `source`.
     fn into_pr(self, source: Source) -> Pr {
         let ci = self.ci();
+        let checks = self.checks();
         let review_decision = self.review_decision();
         let review_count = self.review_count();
         let head_committed_at = self.head_commit().map(|commit| commit.committed_date);
@@ -143,6 +144,7 @@ impl PrNode {
             is_draft: self.is_draft,
             updated_at: self.updated_at,
             ci,
+            checks,
             review_decision,
             pending_review_requests: self.review_requests.total_count,
             review_count,
@@ -167,6 +169,31 @@ impl PrNode {
         self.head_commit()
             .and_then(|commit| commit.status_check_rollup.as_ref())
             .map_or(Ci::None, |rollup| rollup.state.into())
+    }
+
+    /// How many of the head commit's checks have finished, or none without checks.
+    fn checks(&self) -> Option<Checks> {
+        let contexts = self
+            .head_commit()?
+            .status_check_rollup
+            .as_ref()?
+            .contexts
+            .as_ref()?;
+        let total = contexts.check_run_count + contexts.status_context_count;
+        if total == 0 {
+            return None;
+        }
+        let unfinished = contexts
+            .check_run_counts_by_state
+            .iter()
+            .chain(&contexts.status_context_counts_by_state)
+            .filter(|counted| UNFINISHED_STATES.contains(&counted.state.as_str()))
+            .map(|counted| counted.count)
+            .sum::<u32>();
+        Some(Checks {
+            done: total.saturating_sub(unfinished),
+            total,
+        })
     }
 
     /// GitHub's decision when it gives one. Repos without branch protection don't, so fall
@@ -351,6 +378,27 @@ struct CommitNode {
 #[derive(Deserialize)]
 struct RollupNode {
     state: StatusState,
+    contexts: Option<ContextsNode>,
+}
+
+/// Check run and status states that mean a check hasn't finished yet.
+const UNFINISHED_STATES: [&str; 5] = ["QUEUED", "IN_PROGRESS", "WAITING", "PENDING", "EXPECTED"];
+
+/// Mirrors GraphQL `StatusCheckRollupContextConnection`, counts only.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContextsNode {
+    check_run_count: u32,
+    check_run_counts_by_state: Vec<StateCount>,
+    status_context_count: u32,
+    status_context_counts_by_state: Vec<StateCount>,
+}
+
+/// How many checks are in one state.
+#[derive(Deserialize)]
+struct StateCount {
+    state: String,
+    count: u32,
 }
 
 /// One of your submitted reviews.
@@ -861,6 +909,90 @@ mod tests {
 
             // Then
             assert_eq!(warning, None);
+        }
+    }
+
+    mod checks {
+        use super::*;
+
+        fn checks_of(contexts: serde_json::Value) -> Option<Checks> {
+            own_pr(serde_json::json!({"commits": {"nodes": [{"commit": {
+                "committedDate": "2026-12-06T09:00:00Z",
+                "statusCheckRollup": {"state": "PENDING", "contexts": contexts}
+            }}]}}))
+            .checks
+        }
+
+        #[test]
+        fn it_counts_finished_check_runs_and_statuses_together() {
+            // Given (5 check runs, 2 still going; 2 statuses, 1 still pending)
+            let contexts = serde_json::json!({
+                "checkRunCount": 5,
+                "checkRunCountsByState": [
+                    {"state": "SUCCESS", "count": 2},
+                    {"state": "SKIPPED", "count": 1},
+                    {"state": "IN_PROGRESS", "count": 1},
+                    {"state": "QUEUED", "count": 1}
+                ],
+                "statusContextCount": 2,
+                "statusContextCountsByState": [
+                    {"state": "SUCCESS", "count": 1},
+                    {"state": "PENDING", "count": 1}
+                ]
+            });
+
+            // When
+            let checks = checks_of(contexts);
+
+            // Then
+            assert_eq!(checks, Some(Checks { done: 4, total: 7 }));
+        }
+
+        #[test]
+        fn it_counts_failed_checks_as_finished() {
+            // Given
+            let contexts = serde_json::json!({
+                "checkRunCount": 3,
+                "checkRunCountsByState": [
+                    {"state": "FAILURE", "count": 1},
+                    {"state": "TIMED_OUT", "count": 1},
+                    {"state": "WAITING", "count": 1}
+                ],
+                "statusContextCount": 0,
+                "statusContextCountsByState": []
+            });
+
+            // When
+            let checks = checks_of(contexts);
+
+            // Then
+            assert_eq!(checks, Some(Checks { done: 2, total: 3 }));
+        }
+
+        #[test]
+        fn it_reads_no_check_count_when_there_are_no_checks() {
+            // Given
+            let contexts = serde_json::json!({
+                "checkRunCount": 0,
+                "checkRunCountsByState": [],
+                "statusContextCount": 0,
+                "statusContextCountsByState": []
+            });
+
+            // When
+            let checks = checks_of(contexts);
+
+            // Then
+            assert_eq!(checks, None);
+        }
+
+        #[test]
+        fn it_reads_no_check_count_without_a_rollup() {
+            // When
+            let checks = own_pr(serde_json::json!({})).checks;
+
+            // Then
+            assert_eq!(checks, None);
         }
     }
 

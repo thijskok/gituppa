@@ -67,6 +67,13 @@ pub enum Mergeable {
     Unknown,
 }
 
+/// How far a commit's checks have got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checks {
+    pub done: u32,
+    pub total: u32,
+}
+
 /// An open pull request, as the grouping rules see it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pr {
@@ -84,6 +91,9 @@ pub struct Pr {
     pub is_draft: bool,
     pub updated_at: DateTime<Utc>,
     pub ci: Ci,
+    /// How many of the head commit's checks have finished, if it has any.
+    #[serde(default)]
+    pub checks: Option<Checks>,
     /// GitHub's decision, or derived from the latest reviews when GitHub gives none.
     pub review_decision: ReviewDecision,
     /// Reviewers and teams asked to review who haven't yet.

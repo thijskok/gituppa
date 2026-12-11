@@ -7,7 +7,7 @@ use ratatui::widgets::{List, ListItem};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::format::{ci_symbol, relative_age};
+use super::format::{ci_text, relative_age};
 use super::theme;
 use crate::app::{App, Row};
 use crate::model::{Entry, Group};
@@ -21,6 +21,7 @@ const MIN_REPO_WIDTH: usize = 12;
 const MIN_STATUS_WIDTH: usize = 8;
 const MAX_REPO_WIDTH: usize = 24;
 const MAX_AUTHOR_WIDTH: usize = 14;
+/// The CI column is at least this wide, so the label fits.
 const CI_WIDTH: usize = 2;
 const AGE_WIDTH: usize = 4;
 const REPO_LABEL: &str = "REPO";
@@ -84,6 +85,8 @@ struct Columns {
     title: usize,
     /// None when the column was dropped to make room for the title.
     author: Option<usize>,
+    /// Wider than the symbol while CI runs, to fit a check count.
+    ci: usize,
     /// None when the column was dropped to make room for the title.
     age: Option<usize>,
     status: usize,
@@ -115,7 +118,7 @@ impl Columns {
         if let Some(width) = self.author {
             placed.push((author, width));
         }
-        placed.push((ci, CI_WIDTH));
+        placed.push((ci, self.ci));
         if let Some(width) = self.age {
             placed.push((age, width));
         }
@@ -138,7 +141,9 @@ impl Columns {
         let mut number = PR_LABEL.width();
         let mut author = AUTHOR_LABEL.width();
         let mut status = STATUS_LABEL.width();
+        let mut ci = CI_WIDTH;
         for Entry { pr, reason } in entries {
+            ci = ci.max(ci_text(pr.ci, pr.checks).width());
             repo = repo.max(pr.repo.width());
             number = number.max(format!("#{}", pr.number).width());
             author = author.max(pr.author.width());
@@ -149,6 +154,7 @@ impl Columns {
             number,
             title: 0,
             author: Some(author.min(MAX_AUTHOR_WIDTH)),
+            ci,
             age: Some(AGE_WIDTH),
             status,
             gap: GAP,
@@ -188,7 +194,7 @@ impl Columns {
             Some(self.repo),
             Some(self.number),
             self.author,
-            Some(CI_WIDTH),
+            Some(self.ci),
             self.age,
             Some(self.status),
         ];
@@ -264,7 +270,7 @@ fn pr_item(
         (format!("#{}", pr.number), theme::NUMBER),
         (pr.title.clone(), theme::TITLE),
         (pr.author.clone(), theme::AUTHOR),
-        (ci_symbol(pr.ci).to_string(), theme::ci_style(pr.ci)),
+        (ci_text(pr.ci, pr.checks), theme::ci_style(pr.ci)),
         (
             format!("{:>3}", relative_age(pr.updated_at, now)),
             Style::new(),
@@ -458,6 +464,49 @@ mod tests {
             for part in ["acme/api", "Add rate limiter", "jdoe", "✓", "2h"] {
                 assert!(row.contains(part), "{row}");
             }
+        }
+
+        #[test]
+        fn it_widens_the_ci_column_to_fit_a_check_count() {
+            // Given
+            let mut app = app().showing(snapshot(vec![section(
+                Group::Waiting,
+                vec![
+                    pr("https://x/1").numbered(1),
+                    pr("https://x/2").numbered(2).running_checks(12, 15),
+                ],
+            )]));
+
+            // When
+            let screen = render(&mut app, 120, 12);
+
+            // Then
+            let column = |line: String, marker: &str| {
+                let start = line.find(marker).expect(marker);
+                line[..start].chars().count()
+            };
+            let ages = column(screen.row_containing("AGE"), "AGE");
+            let count_end = column(screen.row_containing("12/15"), "12/15") + "12/15".len();
+            assert!(count_end < ages, "{}", screen.text());
+            assert_eq!(
+                column(screen.row_containing("#1"), "1m"),
+                column(screen.row_containing("#2"), "1m"),
+                "ages line up:\n{}",
+                screen.text()
+            );
+        }
+
+        #[test]
+        fn it_keeps_the_ci_column_narrow_while_nothing_runs() {
+            // Given
+            let mut app = app_with_one(Group::Waiting, pr("https://x/1").numbered(1));
+
+            // When
+            let screen = render(&mut app, 120, 12);
+
+            // Then
+            let labels = screen.row_containing("AGE");
+            assert!(labels.contains("CI   AGE"), "{labels}");
         }
 
         #[test]

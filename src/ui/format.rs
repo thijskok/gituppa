@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 
-use crate::model::Ci;
+use crate::model::{Checks, Ci};
 
 /// One character for the CI column.
 pub fn ci_symbol(ci: Ci) -> &'static str {
@@ -11,6 +11,15 @@ pub fn ci_symbol(ci: Ci) -> &'static str {
         Ci::Failure => "✗",
         Ci::Pending => "⟳",
         Ci::None => "·",
+    }
+}
+
+/// The CI column's text: how many checks have finished while CI runs, such as "4/7", and
+/// the symbol otherwise.
+pub fn ci_text(ci: Ci, checks: Option<Checks>) -> String {
+    match (ci, checks) {
+        (Ci::Pending, Some(Checks { done, total })) => format!("{done}/{total}"),
+        _ => ci_symbol(ci).to_string(),
     }
 }
 
@@ -149,6 +158,39 @@ mod tests {
 
         // Then
         assert_eq!(symbol, "⟳");
+    }
+
+    #[test]
+    fn it_counts_finished_checks_while_ci_runs() {
+        // Given
+        let checks = Some(Checks { done: 4, total: 7 });
+
+        // When
+        let text = ci_text(Ci::Pending, checks);
+
+        // Then
+        assert_eq!(text, "4/7");
+    }
+
+    #[test]
+    fn it_shows_the_symbol_once_ci_has_finished() {
+        // Given
+        let checks = Some(Checks { done: 7, total: 7 });
+
+        // When
+        let text = ci_text(Ci::Failure, checks);
+
+        // Then
+        assert_eq!(text, "✗");
+    }
+
+    #[test]
+    fn it_shows_the_running_symbol_without_a_check_count() {
+        // When
+        let text = ci_text(Ci::Pending, None);
+
+        // Then
+        assert_eq!(text, "⟳");
     }
 
     #[test]

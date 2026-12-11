@@ -52,7 +52,20 @@ fragment PrFields on PullRequest {
   author { login }
   repository { nameWithOwner }
   commits(last: 1) {
-    nodes { commit { committedDate statusCheckRollup { state } } }
+    nodes {
+      commit {
+        committedDate
+        statusCheckRollup {
+          state
+          contexts(first: 0) {
+            checkRunCount
+            checkRunCountsByState { state count }
+            statusContextCount
+            statusContextCountsByState { state count }
+          }
+        }
+      }
+    }
   }
   reviewRequests(first: 1) { totalCount }
   latestReviews(first: 20) {

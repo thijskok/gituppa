@@ -11,7 +11,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 
 use crate::auth::{Token, TokenKind, TokenSource};
 use crate::grouping::build_sections;
-use crate::model::{Ci, Mergeable, Pr, ReviewDecision, Snapshot, Source};
+use crate::model::{Checks, Ci, Mergeable, Pr, ReviewDecision, Snapshot, Source};
 use crate::worker::{Event, Request};
 
 /// Whose PRs the demo shows.
@@ -36,9 +36,12 @@ pub fn spawn() -> (Sender<Request>, Receiver<Event>) {
 
     thread::spawn(move || {
         let mut events = vec![Event::Viewer(LOGIN.to_string())];
-        for Request::Refresh { team_requests } in request_receiver {
+        for (refreshes, Request::Refresh { team_requests }) in
+            request_receiver.into_iter().enumerate()
+        {
             thread::sleep(PAUSE);
-            events.push(Event::Snapshot(snapshot(team_requests, Utc::now())));
+            let snapshot = snapshot(refreshes as u32, team_requests, Utc::now());
+            events.push(Event::Snapshot(snapshot));
             for event in events.drain(..) {
                 if event_sender.send(event).is_err() {
                     return; // The UI is gone.
@@ -50,14 +53,19 @@ pub fn spawn() -> (Sender<Request>, Receiver<Event>) {
     (request_sender, event_receiver)
 }
 
-/// The demo PRs, grouped as a fetch at `now` would be.
-pub fn snapshot(team_requests: bool, now: DateTime<Utc>) -> Snapshot {
+/// The demo PRs, grouped as a fetch at `now` would be after `refreshes` earlier
+/// refreshes: running CI moves on a check per refresh.
+fn snapshot(refreshes: u32, team_requests: bool, now: DateTime<Utc>) -> Snapshot {
+    let prs = pull_requests(now)
+        .into_iter()
+        .map(|pr| run_checks(pr, refreshes))
+        .collect();
     Snapshot {
         login: LOGIN.to_string(),
         org_count: 3,
         fetched_at: now,
         team_requests,
-        sections: build_sections(pull_requests(now)),
+        sections: build_sections(prs),
         warnings: Vec::new(),
     }
 }
@@ -138,6 +146,7 @@ fn pull_requests(now: DateTime<Utc>) -> Vec<Pr> {
         Pr {
             is_draft: true,
             ci: Ci::Pending,
+            checks: Some(Checks { done: 2, total: 5 }),
             ..pr(
                 "orbit/web",
                 1940,
@@ -166,6 +175,7 @@ fn pull_requests(now: DateTime<Utc>) -> Vec<Pr> {
         },
         Pr {
             ci: Ci::Pending,
+            checks: Some(Checks { done: 4, total: 7 }),
             pending_review_requests: 1,
             ..pr(
                 "orbit/api",
@@ -203,6 +213,19 @@ fn pull_requests(now: DateTime<Utc>) -> Vec<Pr> {
     ]
 }
 
+/// Moves a PR's running checks on by `refreshes` steps, passing CI once they're all done.
+fn run_checks(mut pr: Pr, refreshes: u32) -> Pr {
+    let Some(Checks { done, total }) = pr.checks else {
+        return pr;
+    };
+    let done = (done + refreshes).min(total);
+    pr.checks = Some(Checks { done, total });
+    if done == total {
+        pr.ci = Ci::Success;
+    }
+    pr
+}
+
 /// A PR you authored with passing CI, no reviews yet and no conflicts; the list above
 /// changes what each demo PR needs.
 fn pr(repo: &str, number: u64, title: &str, author: &str, updated_at: DateTime<Utc>) -> Pr {
@@ -218,6 +241,7 @@ fn pr(repo: &str, number: u64, title: &str, author: &str, updated_at: DateTime<U
         is_draft: false,
         updated_at,
         ci: Ci::Success,
+        checks: None,
         review_decision: ReviewDecision::None,
         pending_review_requests: 0,
         review_count: 0,
@@ -234,7 +258,7 @@ mod tests {
     use crate::test_support::now;
 
     fn placements() -> Vec<(Group, Reason)> {
-        snapshot(false, now())
+        snapshot(0, false, now())
             .sections
             .iter()
             .flat_map(|section| {
@@ -258,7 +282,7 @@ mod tests {
         ];
 
         // When
-        let groups: Vec<Group> = snapshot(false, now())
+        let groups: Vec<Group> = snapshot(0, false, now())
             .sections
             .iter()
             .map(|section| section.group)
@@ -285,7 +309,7 @@ mod tests {
     #[test]
     fn it_shows_the_demo_login() {
         // When
-        let snapshot = snapshot(true, now());
+        let snapshot = snapshot(0, true, now());
 
         // Then
         assert_eq!(snapshot.login, "you");
