@@ -32,7 +32,7 @@ pub fn spawn(token: Token, cache_path: Option<PathBuf>) -> (Sender<Request>, Rec
     let (event_sender, event_receiver) = mpsc::channel();
 
     thread::spawn(move || {
-        let client = Client::new(token.value.clone());
+        let client = Client::new(token.value.clone(), &token.host);
         let mut viewer = None;
         for Request::Refresh { team_requests } in request_receiver {
             let events = match &client {

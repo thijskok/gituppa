@@ -13,8 +13,6 @@ use error::{check_response, error_chain};
 use parse::{parse_prs, parse_viewer, sso_warning};
 use query::{PR_QUERY, VIEWER_QUERY, search_query};
 
-const GRAPHQL_URL: &str = "https://api.github.com/graphql";
-
 /// An org the viewer belongs to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Org {
@@ -81,9 +79,11 @@ pub fn scope_warnings(viewer: &Viewer, kind: TokenKind) -> Vec<String> {
         .collect()
 }
 
-/// Talks to GitHub's GraphQL API with one token.
+/// Talks to one GitHub server's GraphQL API with one token.
 pub struct Client {
     token: String,
+    host: String,
+    graphql_url: String,
     http: reqwest::blocking::Client,
 }
 
@@ -92,13 +92,18 @@ impl Client {
     ///
     /// Fails only if the TLS backend can't start (for example, unreadable system
     /// certificates).
-    pub fn new(token: String) -> Result<Client, ApiError> {
+    pub fn new(token: String, host: &str) -> Result<Client, ApiError> {
         let http = reqwest::blocking::Client::builder()
             .user_agent("gituppa")
             .timeout(Duration::from_secs(15))
             .build()
             .map_err(|error| ApiError::Network(error_chain(&error)))?;
-        Ok(Client { token, http })
+        Ok(Client {
+            token,
+            host: host.to_string(),
+            graphql_url: graphql_url(host),
+            http,
+        })
     }
 
     /// Fetches who the token belongs to.
@@ -127,7 +132,9 @@ impl Client {
         let response = self.post(body)?;
         check_response(&response)?;
         let mut result = parse_prs(&response.body)?;
-        result.warnings.extend(sso_warning(&response, &viewer.orgs));
+        result
+            .warnings
+            .extend(sso_warning(&response, &viewer.orgs, &self.host));
         Ok(result)
     }
 
@@ -135,7 +142,7 @@ impl Client {
     fn post(&self, body: serde_json::Value) -> Result<RawResponse, ApiError> {
         let response = self
             .http
-            .post(GRAPHQL_URL)
+            .post(&self.graphql_url)
             .bearer_auth(&self.token)
             .json(&body)
             .send()
@@ -162,10 +169,47 @@ impl Client {
     }
 }
 
+/// Where `host` serves its GraphQL API. GitHub Enterprise Server serves it under `/api`;
+/// github.com and GHE.com hosts serve it from an `api.` subdomain.
+fn graphql_url(host: &str) -> String {
+    if host == "github.com" || host.ends_with(".ghe.com") {
+        format!("https://api.{host}/graphql")
+    } else {
+        format!("https://{host}/api/graphql")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::viewer;
+
+    #[test]
+    fn it_finds_the_api_of_github_com() {
+        // When
+        let url = graphql_url("github.com");
+
+        // Then
+        assert_eq!(url, "https://api.github.com/graphql");
+    }
+
+    #[test]
+    fn it_finds_the_api_of_a_ghe_com_host() {
+        // When
+        let url = graphql_url("acme.ghe.com");
+
+        // Then
+        assert_eq!(url, "https://api.acme.ghe.com/graphql");
+    }
+
+    #[test]
+    fn it_finds_the_api_of_an_enterprise_server() {
+        // When
+        let url = graphql_url("github.acme.com");
+
+        // Then
+        assert_eq!(url, "https://github.acme.com/api/graphql");
+    }
 
     #[test]
     fn it_warns_about_a_missing_read_org_scope() {

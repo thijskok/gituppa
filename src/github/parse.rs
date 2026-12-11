@@ -67,7 +67,7 @@ pub fn parse_prs(body: &str) -> Result<FetchResult, ApiError> {
 /// Names the orgs GitHub left out because the token isn't authorized for their SSO.
 ///
 /// GitHub lists them by ID in the `X-GitHub-SSO` header.
-pub fn sso_warning(response: &RawResponse, orgs: &[Org]) -> Option<String> {
+pub fn sso_warning(response: &RawResponse, orgs: &[Org], host: &str) -> Option<String> {
     let header_value = response.header("x-github-sso")?;
     let org_ids = header_value
         .split(';')
@@ -89,7 +89,7 @@ pub fn sso_warning(response: &RawResponse, orgs: &[Org]) -> Option<String> {
         ));
     };
     Some(format!(
-        "SSO not authorized for: {listed}. Authorize at https://github.com/orgs/{}/sso",
+        "SSO not authorized for: {listed}. Authorize at https://{host}/orgs/{}/sso",
         first_known.login
     ))
 }
@@ -943,7 +943,7 @@ mod tests {
                 .with_header("x-github-sso", "partial-results; organizations=1001,999");
 
             // When
-            let warning = sso_warning(&sso, &orgs());
+            let warning = sso_warning(&sso, &orgs(), "github.com");
 
             // Then
             assert_eq!(
@@ -961,7 +961,7 @@ mod tests {
                 response(200).with_header("x-github-sso", "partial-results; organizations=999");
 
             // When
-            let warning = sso_warning(&sso, &orgs());
+            let warning = sso_warning(&sso, &orgs(), "github.com");
 
             // Then
             assert_eq!(
@@ -976,7 +976,7 @@ mod tests {
             let plain = response(200);
 
             // When
-            let warning = sso_warning(&plain, &orgs());
+            let warning = sso_warning(&plain, &orgs(), "github.com");
 
             // Then
             assert_eq!(warning, None);

@@ -8,9 +8,25 @@ use serde::{Deserialize, Serialize};
 use crate::grouping::build_sections;
 use crate::model::{Pr, Snapshot};
 
-/// Where the cache lives: `gituppa/cache.json` in the platform's cache directory.
-pub fn default_path() -> Option<PathBuf> {
-    dirs::cache_dir().map(|cache_directory| cache_directory.join("gituppa").join("cache.json"))
+/// Where the cache for `host` lives, in the platform's cache directory: `gituppa/cache.json`
+/// for github.com, and a file named after the server for any other, so servers never show
+/// each other's PRs.
+pub fn default_path(host: &str) -> Option<PathBuf> {
+    dirs::cache_dir().map(|cache_directory| cache_directory.join("gituppa").join(file_name(host)))
+}
+
+fn file_name(host: &str) -> String {
+    if host == "github.com" {
+        return "cache.json".to_string();
+    }
+    let safe_host: String = host
+        .chars()
+        .map(|character| match character {
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '.' | '-' => character,
+            _ => '_',
+        })
+        .collect();
+    format!("cache-{safe_host}.json")
 }
 
 /// What goes on disk: the raw PRs, not their groups. Groups and reasons are rebuilt on
@@ -70,6 +86,37 @@ mod tests {
     fn saved_snapshot() -> Snapshot {
         snapshot_of(vec![pr("a").review_requested(), pr("b").failing_ci()])
             .with_warnings(&["a warning"])
+    }
+
+    mod file_names {
+        use super::*;
+
+        #[test]
+        fn it_keeps_the_plain_name_for_github_com() {
+            // When
+            let name = file_name("github.com");
+
+            // Then
+            assert_eq!(name, "cache.json");
+        }
+
+        #[test]
+        fn it_names_the_file_after_any_other_server() {
+            // When
+            let name = file_name("github.acme.com");
+
+            // Then
+            assert_eq!(name, "cache-github.acme.com.json");
+        }
+
+        #[test]
+        fn it_keeps_the_file_name_safe_when_the_host_has_a_port() {
+            // When
+            let name = file_name("github.acme.com:8443");
+
+            // Then
+            assert_eq!(name, "cache-github.acme.com_8443.json");
+        }
     }
 
     mod round_trip {

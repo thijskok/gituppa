@@ -69,6 +69,8 @@ impl TokenKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub value: String,
+    /// The GitHub server the token is for, such as github.com.
+    pub host: String,
     pub source: TokenSource,
     pub kind: TokenKind,
     /// Whether `gh auth token` would also work. Only probed for limited env tokens.
@@ -77,42 +79,85 @@ pub struct Token {
 
 /// Finds a token in the real environment and gh.
 pub fn resolve_from_system() -> Option<Token> {
-    resolve(|name| std::env::var(name).ok(), gh_token)
+    resolve(system_env, gh_token)
 }
 
-/// Finds a token: `GITHUB_TOKEN`, then `GH_TOKEN`, then the gh login. Empty variables are
-/// skipped. The lookups are passed in so tests don't touch the real environment.
+/// What to do when no token was found, for the server `GH_HOST` names.
+pub fn missing_token_message() -> String {
+    let host = host(system_env);
+    let [variable, _] = token_variables(&host);
+    if host == DEFAULT_HOST {
+        return format!("No GitHub credentials found.\nRun `gh auth login`, or set {variable}.");
+    }
+    format!(
+        "No GitHub credentials found for {host}.\nRun `gh auth login --hostname {host}`, or set {variable}."
+    )
+}
+
+/// Finds a token for the server `GH_HOST` names (github.com by default), as gh does: from
+/// the first of its two token variables that is set, then from the gh login. Empty variables
+/// are skipped. The lookups are passed in so tests don't touch the real environment.
 pub fn resolve(
     env: impl Fn(&str) -> Option<String>,
-    gh: impl Fn() -> Option<String>,
+    gh: impl Fn(&str) -> Option<String>,
 ) -> Option<Token> {
-    const ENV_VARS: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
-    for name in ENV_VARS {
+    let host = host(&env);
+    for name in token_variables(&host) {
         let Some(value) = env(name).filter(|value| !value.is_empty()) else {
             continue;
         };
         let kind = TokenKind::from_token(&value);
-        let gh_available = kind.is_limited() && gh().is_some();
+        let gh_available = kind.is_limited() && gh(&host).is_some();
         return Some(Token {
             value,
+            host,
             source: TokenSource::Env(name),
             kind,
             gh_available,
         });
     }
 
-    let value = gh()?;
+    let value = gh(&host)?;
     Some(Token {
         kind: TokenKind::from_token(&value),
         value,
+        host,
         source: TokenSource::Gh,
         gh_available: true,
     })
 }
 
-/// Runs `gh auth token`. None when gh is missing, fails, or prints nothing.
-fn gh_token() -> Option<String> {
-    let output = Command::new("gh").args(["auth", "token"]).output().ok()?;
+const DEFAULT_HOST: &str = "github.com";
+
+fn system_env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// The server to talk to: `GH_HOST` when set, as with gh, and github.com otherwise.
+fn host(env: impl Fn(&str) -> Option<String>) -> String {
+    env("GH_HOST")
+        .map(|host| host.trim().to_lowercase())
+        .filter(|host| !host.is_empty())
+        .unwrap_or_else(|| DEFAULT_HOST.to_string())
+}
+
+/// The variables that hold a token for `host`, in gh's order. GitHub Enterprise Server has
+/// its own pair; github.com and GHE.com hosts share the regular one.
+fn token_variables(host: &str) -> [&'static str; 2] {
+    let enterprise_server = host != DEFAULT_HOST && !host.ends_with(".ghe.com");
+    if enterprise_server {
+        ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"]
+    } else {
+        ["GITHUB_TOKEN", "GH_TOKEN"]
+    }
+}
+
+/// Runs `gh auth token` for `host`. None when gh is missing, fails, or prints nothing.
+fn gh_token(host: &str) -> Option<String> {
+    let output = Command::new("gh")
+        .args(["auth", "token", "--hostname", host])
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
@@ -153,7 +198,7 @@ mod tests {
         }
     }
 
-    fn no_gh() -> Option<String> {
+    fn no_gh(_host: &str) -> Option<String> {
         None
     }
 
@@ -166,7 +211,7 @@ mod tests {
             let env = env_with(&[("GITHUB_TOKEN", "ghp_a"), ("GH_TOKEN", "ghp_b")]);
 
             // When
-            let token = resolve(env, || Some("gho_c".into())).unwrap();
+            let token = resolve(env, |_| Some("gho_c".into())).unwrap();
 
             // Then
             assert_eq!(token.value, "ghp_a");
@@ -192,7 +237,7 @@ mod tests {
             let env = env_with(&[("GITHUB_TOKEN", "")]);
 
             // When
-            let token = resolve(env, || Some("gho_x".into())).unwrap();
+            let token = resolve(env, |_| Some("gho_x".into())).unwrap();
 
             // Then
             assert_eq!(token.source, TokenSource::Gh);
@@ -204,7 +249,7 @@ mod tests {
             let env = env_with(&[]);
 
             // When
-            let token = resolve(env, || Some("gho_x".into())).unwrap();
+            let token = resolve(env, |_| Some("gho_x".into())).unwrap();
 
             // Then
             assert_eq!(token.value, "gho_x");
@@ -229,7 +274,7 @@ mod tests {
             let env = env_with(&[("GITHUB_TOKEN", "github_pat_x")]);
 
             // When
-            let token = resolve(env, || Some("gho_y".into())).unwrap();
+            let token = resolve(env, |_| Some("gho_y".into())).unwrap();
 
             // Then
             assert_eq!(token.value, "github_pat_x");
@@ -242,10 +287,99 @@ mod tests {
             let env = env_with(&[("GITHUB_TOKEN", "ghp_x")]);
 
             // When
-            let token = resolve(env, || panic!("gh must not run")).unwrap();
+            let token = resolve(env, |_| panic!("gh must not run")).unwrap();
 
             // Then
             assert!(!token.gh_available);
+        }
+    }
+
+    mod hosts {
+        use super::*;
+
+        #[test]
+        fn it_talks_to_github_com_without_gh_host() {
+            // Given
+            let env = env_with(&[("GITHUB_TOKEN", "ghp_a")]);
+
+            // When
+            let token = resolve(env, no_gh).unwrap();
+
+            // Then
+            assert_eq!(token.host, "github.com");
+        }
+
+        #[test]
+        fn it_talks_to_the_server_gh_host_names() {
+            // Given
+            let env = env_with(&[
+                ("GH_HOST", "github.acme.com"),
+                ("GH_ENTERPRISE_TOKEN", "ghp_a"),
+            ]);
+
+            // When
+            let token = resolve(env, no_gh).unwrap();
+
+            // Then
+            assert_eq!(token.host, "github.acme.com");
+        }
+
+        #[test]
+        fn it_reads_the_enterprise_variables_for_an_enterprise_server() {
+            // Given
+            let env = env_with(&[
+                ("GH_HOST", "github.acme.com"),
+                ("GITHUB_TOKEN", "ghp_public"),
+                ("GITHUB_ENTERPRISE_TOKEN", "ghp_enterprise"),
+            ]);
+
+            // When
+            let token = resolve(env, no_gh).unwrap();
+
+            // Then
+            assert_eq!(token.value, "ghp_enterprise");
+            assert_eq!(token.source, TokenSource::Env("GITHUB_ENTERPRISE_TOKEN"));
+        }
+
+        #[test]
+        fn it_prefers_gh_enterprise_token_like_gh_does() {
+            // Given
+            let env = env_with(&[
+                ("GH_HOST", "github.acme.com"),
+                ("GH_ENTERPRISE_TOKEN", "ghp_a"),
+                ("GITHUB_ENTERPRISE_TOKEN", "ghp_b"),
+            ]);
+
+            // When
+            let token = resolve(env, no_gh).unwrap();
+
+            // Then
+            assert_eq!(token.value, "ghp_a");
+        }
+
+        #[test]
+        fn it_reads_the_regular_variables_for_a_ghe_com_host() {
+            // Given (GHE.com, with data residency, works like github.com)
+            let env = env_with(&[("GH_HOST", "acme.ghe.com"), ("GITHUB_TOKEN", "ghp_a")]);
+
+            // When
+            let token = resolve(env, no_gh).unwrap();
+
+            // Then
+            assert_eq!(token.value, "ghp_a");
+            assert_eq!(token.host, "acme.ghe.com");
+        }
+
+        #[test]
+        fn it_asks_gh_for_its_login_on_that_server() {
+            // Given
+            let env = env_with(&[("GH_HOST", "github.acme.com")]);
+
+            // When
+            let token = resolve(env, |host| Some(format!("gho_{host}"))).unwrap();
+
+            // Then
+            assert_eq!(token.value, "gho_github.acme.com");
         }
     }
 
@@ -353,6 +487,7 @@ mod tests {
             // Given
             let token = Token {
                 value: "ghs_x".into(),
+                host: "github.com".into(),
                 source: TokenSource::Env("GH_TOKEN"),
                 kind: TokenKind::Installation,
                 gh_available: true,

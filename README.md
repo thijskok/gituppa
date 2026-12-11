@@ -42,6 +42,16 @@ GitUppa uses the first token it finds:
 
 The top border shows which source is in use, for example `via gh`.
 
+### GitHub Enterprise
+
+Set `GH_HOST` to your server, as you would for `gh`:
+
+```bash
+GH_HOST=github.example.com gituppa
+```
+
+On GitHub Enterprise Server, GitUppa reads `GH_ENTERPRISE_TOKEN`, then `GITHUB_ENTERPRISE_TOKEN`, then `gh auth token --hostname`. GHE.com hosts (`*.ghe.com`) use the regular `GITHUB_TOKEN` and `GH_TOKEN`. Each server keeps its own cache.
+
 ## Usage
 
 ```bash

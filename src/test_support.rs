@@ -336,6 +336,7 @@ impl Config {
 pub fn gh_token() -> Token {
     Token {
         value: "gho_x".into(),
+        host: "github.com".into(),
         source: TokenSource::Gh,
         kind: TokenKind::OAuth,
         gh_available: true,
@@ -346,6 +347,7 @@ pub fn gh_token() -> Token {
 pub fn classic_env_token(variable: &'static str) -> Token {
     Token {
         value: "ghp_x".into(),
+        host: "github.com".into(),
         source: TokenSource::Env(variable),
         kind: TokenKind::Classic,
         gh_available: false,
@@ -356,6 +358,7 @@ pub fn classic_env_token(variable: &'static str) -> Token {
 pub fn fine_grained_env_token(gh_available: bool) -> Token {
     Token {
         value: "github_pat_x".into(),
+        host: "github.com".into(),
         source: TokenSource::Env("GITHUB_TOKEN"),
         kind: TokenKind::FineGrained,
         gh_available,

@@ -73,11 +73,11 @@ fn main() -> ExitCode {
     config.team_requests |= args.team_requests;
 
     let Some(token) = auth::resolve_from_system() else {
-        eprintln!("No GitHub credentials found.\nRun `gh auth login`, or set GITHUB_TOKEN.");
+        eprintln!("{}", auth::missing_token_message());
         return ExitCode::FAILURE;
     };
 
-    let cache_path = cache::default_path();
+    let cache_path = cache::default_path(&token.host);
     let mut app = App::new(&token, &config);
     if let Some(snapshot) = cache_path.as_deref().and_then(cache::load) {
         app.apply_snapshot(snapshot, SnapshotOrigin::Cache);

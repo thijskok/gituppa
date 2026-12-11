@@ -21,6 +21,7 @@ const LOGIN: &str = "you";
 pub fn token() -> Token {
     Token {
         value: String::new(),
+        host: "github.com".into(),
         source: TokenSource::Demo,
         kind: TokenKind::OAuth,
         gh_available: false,
