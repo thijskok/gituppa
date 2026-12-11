@@ -9,7 +9,8 @@ pub const APP_NAME: Style = Style::new().add_modifier(Modifier::BOLD);
 pub const HEADING: Style = Style::new().add_modifier(Modifier::BOLD);
 pub const REPO: Style = Style::new().fg(Color::Cyan);
 pub const NUMBER: Style = Style::new().fg(Color::Blue).add_modifier(Modifier::BOLD);
-pub const TITLE: Style = Style::new().fg(Color::White);
+/// The terminal's own text color, so titles read on light and dark themes alike.
+pub const TITLE: Style = Style::new().fg(Color::Reset);
 pub const AUTHOR: Style = Style::new().fg(Color::Magenta);
 pub const LABELS: Style = Style::new().add_modifier(Modifier::DIM);
 pub const SELECTED: Style = Style::new()

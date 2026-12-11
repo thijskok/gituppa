@@ -465,6 +465,18 @@ mod tests {
         }
 
         #[test]
+        fn it_draws_titles_in_the_terminal_default_color_so_light_themes_can_read_them() {
+            // Given
+            let mut app = review_and_draft_app();
+
+            // When
+            let screen = render(&mut app, 100, 20);
+
+            // Then
+            assert_eq!(screen.cell_at("Blog layout").fg, Color::Reset);
+        }
+
+        #[test]
         fn it_keeps_the_no_checks_dot_visible_on_the_selected_row() {
             // Given
             let mut app = app_with_one(Group::Build, pr("https://x/9").numbered(9).without_ci());
