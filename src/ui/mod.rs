@@ -273,8 +273,8 @@ fn key_hints(with_labels: bool) -> Line<'static> {
     const FOOTER_KEYS: [(&str, &str); 6] = [
         ("↑↓", "move"),
         ("⏎", "open"),
+        ("y", "copy"),
         ("r", "refresh"),
-        ("t", "teams"),
         ("?", "help"),
         ("q", "quit"),
     ];
@@ -790,7 +790,7 @@ mod tests {
             assert!(
                 screen
                     .footer()
-                    .contains("[↑↓] move  [⏎] open  [r] refresh  [t] teams  [?] help  [q] quit"),
+                    .contains("[↑↓] move  [⏎] open  [y] copy  [r] refresh  [?] help  [q] quit"),
                 "{}",
                 screen.text()
             );
