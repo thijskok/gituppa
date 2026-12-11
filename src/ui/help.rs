@@ -45,29 +45,16 @@ fn help_lines(app: &App) -> Vec<Line<'static>> {
     lines
 }
 
-/// One line per group: what it means and the reasons that put a PR there.
+/// One line per group: its title and the reasons that put a PR there.
 fn group_lines() -> Vec<Line<'static>> {
     use Reason::*;
-    let groups: [(Group, &str, &[Reason]); 5] = [
-        (Group::Merge, "your PR is ready to merge", &[Ready]),
-        (
-            Group::Review,
-            "someone is waiting for your review",
-            &[ReviewRequested, NewCommits],
-        ),
-        (
-            Group::Fix,
-            "your PR has a problem to fix",
-            &[CiFailing, ChangesRequested, Conflicts],
-        ),
-        (
-            Group::Build,
-            "your PR is not handed off yet",
-            &[Draft, NoReviewer, Feedback],
-        ),
+    let groups: [(Group, &[Reason]); 5] = [
+        (Group::Merge, &[Ready]),
+        (Group::Review, &[ReviewRequested, NewCommits]),
+        (Group::Fix, &[CiFailing, ChangesRequested, Conflicts]),
+        (Group::Build, &[Draft, NoReviewer, Feedback]),
         (
             Group::Waiting,
-            "the ball is with someone else",
             &[
                 CiRunning,
                 ReviewPending,
@@ -79,13 +66,9 @@ fn group_lines() -> Vec<Line<'static>> {
     ];
     groups
         .iter()
-        .map(|(group, meaning, reasons)| {
+        .map(|(group, reasons)| {
             let reasons: Vec<&str> = reasons.iter().map(|reason| reason.label()).collect();
-            Line::from(format!(
-                "  {:<9}{meaning}: {}",
-                group.title(),
-                reasons.join(", ")
-            ))
+            Line::from(format!("  {:<22}{}", group.title(), reasons.join(", ")))
         })
         .collect()
 }
@@ -206,18 +189,13 @@ mod tests {
         // Then
         let text = screen.text();
         assert!(
-            text.contains(
-                "REVIEW   someone is waiting for your review: review requested, new commits"
-            ),
+            text.contains("AWAITING YOUR REVIEW  review requested, new commits"),
             "{text}"
         );
         assert!(
-            text.contains(
-                "FIX      your PR has a problem to fix: CI failing, changes requested, conflicts"
-            ),
+            text.contains("NEEDS FIXING          CI failing, changes requested, conflicts"),
             "{text}"
         );
-        assert!(text.contains("the ball is with someone else"), "{text}");
     }
 
     #[test]

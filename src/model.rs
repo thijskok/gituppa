@@ -13,14 +13,14 @@ pub enum Group {
 }
 
 impl Group {
-    /// The group's heading in the list.
+    /// The group's heading in the list: whose move it is, in a few words.
     pub fn title(self) -> &'static str {
         match self {
-            Group::Review => "REVIEW",
-            Group::Fix => "FIX",
-            Group::Merge => "MERGE",
-            Group::Build => "BUILD",
-            Group::Waiting => "WAITING",
+            Group::Merge => "READY TO MERGE",
+            Group::Review => "AWAITING YOUR REVIEW",
+            Group::Fix => "NEEDS FIXING",
+            Group::Build => "IN PROGRESS",
+            Group::Waiting => "WAITING ON OTHERS",
         }
     }
 }

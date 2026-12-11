@@ -57,19 +57,19 @@ The `orgs` filter is applied after fetching, so each search still returns at mos
 
 GitUppa keeps the terminal title up to date, for example `GitUppa · 2 review · 2 fix` or `GitUppa · all clear`, so a tab or pane shows what needs you while you work elsewhere. This works in any terminal that supports title changes (iTerm2, Terminal.app, kitty, WezTerm, Ghostty, Windows Terminal, Alacritty, tmux with `set-titles on`). On exit the previous title comes back, or is cleared where the terminal can't restore it.
 
-In Rex, GitUppa also reports a program status: `blocked` when REVIEW or FIX has items, `error` when a fetch fails, and `idle` otherwise. It changes only when what needs you changes, so Rex doesn't alert on every refresh.
+In Rex, GitUppa also reports a program status: `blocked` when AWAITING YOUR REVIEW or NEEDS FIXING has items, `error` when a fetch fails, and `idle` otherwise. It changes only when what needs you changes, so Rex doesn't alert on every refresh.
 
 ## Groups
 
 PRs are grouped by what you do next. Each PR appears once, and the STATUS column says why it is in its group.
 
-| Group | Meaning | Status reasons |
-|---|---|---|
-| MERGE | Your PR is ready to merge | ready |
-| REVIEW | Someone is waiting for your review | review requested, new commits |
-| FIX | Your PR has a problem to fix | CI failing, changes requested, conflicts |
-| BUILD | Your PR is not handed off yet | draft, no reviewer yet, feedback |
-| WAITING | The ball is with someone else | CI running, review pending, re-review pending, approved, reviewed |
+| Group | Status reasons |
+|---|---|
+| READY TO MERGE | ready |
+| AWAITING YOUR REVIEW | review requested, new commits |
+| NEEDS FIXING | CI failing, changes requested, conflicts |
+| IN PROGRESS | draft, no reviewer yet, feedback |
+| WAITING ON OTHERS | CI running, review pending, re-review pending, approved, reviewed |
 
 "Your PR" means you opened it or it is assigned to you. Empty groups are hidden.
 
@@ -81,7 +81,7 @@ CI: `✓` passing, `✗` failing, `⟳` running, `·` no checks. Colors come fro
 |---|---|
 | `↑` `↓` / `k` `j` | Move |
 | `PgUp` `PgDn`, `Home` `End` | Jump |
-| `Enter` | Open the PR in your browser; for REVIEW, its "Files changed" page |
+| `Enter` | Open the PR in your browser; for a review, its "Files changed" page |
 | `r` | Refresh now |
 | `t` | Toggle team review requests |
 | `?` | Help |

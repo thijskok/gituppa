@@ -319,8 +319,16 @@ mod tests {
             let screen = render(&mut app, 100, 20);
 
             // Then
-            assert!(screen.text().contains("REVIEW (1)"), "{}", screen.text());
-            assert!(screen.text().contains("BUILD (1)"), "{}", screen.text());
+            assert!(
+                screen.text().contains("AWAITING YOUR REVIEW (1)"),
+                "{}",
+                screen.text()
+            );
+            assert!(
+                screen.text().contains("IN PROGRESS (1)"),
+                "{}",
+                screen.text()
+            );
         }
 
         #[test]
@@ -336,7 +344,7 @@ mod tests {
             let lines: Vec<&str> = text.lines().collect();
             let heading = lines
                 .iter()
-                .position(|line| line.contains("REVIEW (1)"))
+                .position(|line| line.contains("AWAITING YOUR REVIEW (1)"))
                 .unwrap();
             assert!(lines[heading + 1].contains("──────────"), "{text}");
             let labels = screen.row_containing("REPO");
@@ -380,7 +388,11 @@ mod tests {
             let screen = render(&mut app, 80, 14);
 
             // Then
-            assert!(screen.text().contains("REVIEW (10)"), "{}", screen.text());
+            assert!(
+                screen.text().contains("AWAITING YOUR REVIEW (10)"),
+                "{}",
+                screen.text()
+            );
             assert!(screen.text().contains("STATUS"), "{}", screen.text());
         }
     }
