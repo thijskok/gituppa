@@ -1,7 +1,7 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::text::Line;
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
 
 use super::theme;
 use crate::APP_NAME;
@@ -14,6 +14,7 @@ pub(super) fn draw(frame: &mut Frame, app: &App) {
     let longest_line = lines.iter().map(Line::width).max().unwrap_or(0) as u16;
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
+        .padding(Padding::uniform(PADDING))
         .title_top(format!(" {APP_NAME} help "))
         .title_top(Line::from(format!(" v{} ", env!("CARGO_PKG_VERSION"))).right_aligned());
     let paragraph = Paragraph::new(lines)
@@ -24,6 +25,9 @@ pub(super) fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(Clear, popup);
     frame.render_widget(paragraph, popup);
 }
+
+/// Space between the popup's border and its text, on every side.
+const PADDING: u16 = 1;
 
 /// The popup's text: the keys, the groups, then the notices when there are any.
 fn help_lines(app: &App) -> Vec<Line<'static>> {
@@ -101,11 +105,12 @@ fn notice_section(app: &App) -> Vec<Line<'static>> {
 
 /// Centered, as wide as the longest line (within the screen), as tall as the wrapped text.
 fn popup_area(area: Rect, longest_line: u16, paragraph: &Paragraph) -> Rect {
-    const BORDERS: u16 = 2;
+    const FRAME: u16 = 2 * (1 + PADDING);
     const SCREEN_MARGIN: u16 = 4;
-    let width = (longest_line + BORDERS).min(area.width.saturating_sub(SCREEN_MARGIN));
-    // line_count wraps at the width it's given but doesn't subtract the side borders.
-    let inner_width = width.saturating_sub(BORDERS);
+    let width = (longest_line + FRAME).min(area.width.saturating_sub(SCREEN_MARGIN));
+    // line_count adds the top and bottom frame but wraps at the width it's given, so it
+    // needs the width inside the side borders and padding.
+    let inner_width = width.saturating_sub(FRAME);
     let height = (paragraph.line_count(inner_width) as u16).min(area.height);
     let [popup] = Layout::horizontal([Constraint::Length(width)])
         .flex(Flex::Center)
@@ -144,6 +149,23 @@ mod tests {
         let version = format!(" v{} ╮", env!("CARGO_PKG_VERSION"));
         let popup_top = screen.row_containing("GitUppa help");
         assert!(popup_top.contains(&version), "{popup_top}");
+    }
+
+    #[test]
+    fn it_keeps_its_text_off_the_border() {
+        // Given
+        let mut app = review_and_draft_app().with_help_open();
+
+        // When
+        let screen = render(&mut app, 100, 40);
+
+        // Then
+        let text = screen.text();
+        let rows: Vec<&str> = text.lines().collect();
+        let keys_row = rows.iter().position(|row| row.contains("Keys")).unwrap();
+        assert!(rows[keys_row].contains("│ Keys"), "{text}");
+        assert!(rows[keys_row - 1].contains("│ "), "{text}");
+        assert!(!rows[keys_row - 1].contains("GitUppa help"), "{text}");
     }
 
     #[test]
@@ -203,7 +225,7 @@ mod tests {
 
     #[test]
     fn it_shows_its_last_line_when_text_wraps() {
-        // Given (2 spaces + 74 characters fill the 76-column popup but wrap inside its borders)
+        // Given (2 spaces + 74 characters fill the 76-column popup but wrap inside its frame)
         let long_notice = "x".repeat(74);
         let mut app = app()
             .showing(snapshot(vec![]).with_warnings(&[&long_notice, "last notice"]))
@@ -212,9 +234,9 @@ mod tests {
         // When
         let screen = render(&mut app, 80, 50);
 
-        // Then (inside the popup: its border, then two spaces)
+        // Then (inside the popup: its border, the padding, then two spaces)
         assert!(
-            screen.text().contains("│  last notice"),
+            screen.text().contains("│   last notice"),
             "{}",
             screen.text()
         );
