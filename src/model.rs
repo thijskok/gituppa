@@ -94,7 +94,6 @@ pub struct Pr {
     pub updated_at: DateTime<Utc>,
     pub ci: Ci,
     /// How many of the head commit's checks have finished, if it has any.
-    #[serde(default)]
     pub checks: Option<Checks>,
     /// GitHub's decision, or derived from the latest reviews when GitHub gives none.
     pub review_decision: ReviewDecision,

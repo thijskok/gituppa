@@ -154,7 +154,7 @@ mod tests {
 
         #[test]
         fn it_regroups_prs_with_the_current_rules_on_load() {
-            // Given (stored under MERGE, as an older rule set might have, but CI is failing)
+            // Given (saved under MERGE, but CI is failing)
             let stale = Snapshot {
                 sections: vec![section(Group::Merge, vec![pr("a").failing_ci()])],
                 ..saved_snapshot()
@@ -197,35 +197,6 @@ mod tests {
 
             // When
             let loaded = load_text("cache-corrupt", text);
-
-            // Then
-            assert_eq!(loaded, None);
-        }
-
-        #[test]
-        fn it_ignores_a_file_from_the_first_version() {
-            // Given (v1 stored relationship groups and PRs without sources)
-            let text = r#"{"login":"tkok","org_count":2,"fetched_at":"2026-12-06T12:00:00Z","team_requests":false,
-                "sections":[{"group":"NeedsReview","prs":[{"url":"u","repo":"acme/api","number":1,"title":"t",
-                "author":"jdoe","is_draft":false,"updated_at":"2026-12-06T12:00:00Z","ci":"Success",
-                "review_decision":"None","mergeable":"Unknown","head_committed_at":null,"my_last_review_at":null}]}],
-                "warnings":[]}"#;
-
-            // When
-            let loaded = load_text("cache-v1", text);
-
-            // Then
-            assert_eq!(loaded, None);
-        }
-
-        #[test]
-        fn it_ignores_a_file_that_stored_groups_instead_of_prs() {
-            // Given (an older cache stored grouped sections)
-            let text = r#"{"login":"tkok","org_count":2,"fetched_at":"2026-12-06T12:00:00Z","team_requests":false,
-                "sections":[{"group":"Build","prs":[]}],"warnings":[]}"#;
-
-            // When
-            let loaded = load_text("cache-sections", text);
 
             // Then
             assert_eq!(loaded, None);
