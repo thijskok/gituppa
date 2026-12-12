@@ -5,28 +5,57 @@
 [![Downloads](https://img.shields.io/crates/d/gituppa.svg)](https://crates.io/crates/gituppa)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A fast terminal client for GitHub. It shows the open pull requests that involve you, grouped by what to do next, with their CI and review status.
-
-Inspired by [Needle](https://github.com/cesarferreira/needle).
+GitUppa is a fast terminal client for GitHub. It shows the open pull requests that involve you, grouped by what to do next, with their CI and review status.
+It is built using [Rust](https://www.rust-lang.org/), together with [Ratatui](https://ratatui.rs/), and inspired by [Needle](https://github.com/cesarferreira/needle).
 
 ![GitUppa in demo mode](https://raw.githubusercontent.com/thijskok/gituppa/main/demo.gif)
 
-- [Install](#install)
-- [Login](#login)
-- [Usage](#usage)
-- [Groups](#groups)
-- [Keys](#keys)
-- [Configuration](#configuration)
-- [Terminal title and status](#terminal-title-and-status)
-- [Troubleshooting](#troubleshooting)
+## Table of Contents
 
-## Install
+- [Getting Started](#getting-started)
+  * [Prerequisites](#prerequisites)
+  * [Installing](#installing)
+  * [Logging In](#logging-in)
+  * [GitHub Enterprise](#github-enterprise)
+- [Usage](#usage)
+  * [Groups](#groups)
+  * [Keys](#keys)
+- [Configuration](#configuration)
+- [Terminal Title and Status](#terminal-title-and-status)
+- [Troubleshooting](#troubleshooting)
+- [Built With](#built-with)
+- [Versioning](#versioning)
+- [Authors](#authors)
+- [License](#license)
+
+## Getting Started
+
+These instructions will get GitUppa installed and showing your pull requests in a few minutes.
+
+### Prerequisites
+
+In order to run GitUppa, you have to make sure the following are available:
+
+* Rust 1.88 or later, with Cargo
+* A GitHub account
+
+This tool is not required, but makes logging in effortless:
+
+* The [GitHub CLI](https://cli.github.com) (`gh`)
+
+> Just want to look around first? Run `gituppa --demo` after installing. It shows made-up pull requests and needs no login.
+
+### Installing
+
+Install GitUppa from crates.io:
 
 ```bash
 cargo install gituppa
 ```
 
-## Login
+To update later, run the same command with `--force`.
+
+### Logging In
 
 GitUppa uses the first token it finds:
 
@@ -34,13 +63,13 @@ GitUppa uses the first token it finds:
 |---|---|---|
 | 1 | `GITHUB_TOKEN` | Explicit tokens win, as with `gh` |
 | 2 | `GH_TOKEN` | |
-| 3 | `gh auth token` | Needs [gh](https://cli.github.com), installed and logged in |
+| 3 | `gh auth token` | Needs `gh`, installed and logged in |
 
-**Recommended: the GitHub CLI.** Run `gh auth login` once and there is nothing else to set up. Its token works across every org you belong to.
+The GitHub CLI is the easiest option. Run `gh auth login` once and there is nothing else to set up. Its token works across every org you belong to.
 
-**Personal access tokens** work too. A classic token (`ghp_...`) needs the `repo` and `read:org` scopes; GitUppa warns when one is missing. A fine-grained token (`github_pat_...`) only covers a single owner, and GitHub quietly returns fewer results instead of an error. GitUppa shows a warning when it detects one. If `gh` is also available, unset the variable to use your `gh` login instead.
+Personal access tokens work too. A classic token (`ghp_...`) needs the `repo` and `read:org` scopes, and GitUppa warns when one is missing. A fine-grained token (`github_pat_...`) only covers a single owner, and GitHub quietly returns fewer results instead of an error. GitUppa shows a warning when it detects one. If `gh` is also available, unset the variable to use your `gh` login instead.
 
-The top border shows which source is in use, for example `via gh`.
+That's it! Run `gituppa` and you are good to go. The top border shows which source is in use, for example `via gh`.
 
 ### GitHub Enterprise
 
@@ -62,9 +91,9 @@ gituppa --demo           # made-up PRs: no login needed, good for screenshots
 
 The list loads from a local cache straight away, then refreshes in the background every 2 minutes by default.
 
-## Groups
+### Groups
 
-PRs are grouped by what you do next. Each PR appears once, and the STATUS column says why it is in its group.
+Pull requests are grouped by what you do next. Each one appears once, and the STATUS column says why it is in its group.
 
 | Group | Status reasons |
 |---|---|
@@ -76,9 +105,9 @@ PRs are grouped by what you do next. Each PR appears once, and the STATUS column
 
 "Your PR" means you opened it or it is assigned to you. Empty groups are hidden.
 
-CI: `✓` passing, `✗` failing, `·` no checks. While CI runs it shows how many checks have finished, such as `4/7`, or `⟳` when GitHub gives no count. Colors come from your terminal theme.
+The CI column shows `✓` for passing, `✗` for failing and `·` for no checks. While CI runs, it shows how many checks have finished, such as `4/7`, or `⟳` when GitHub gives no count. Colors come from your terminal theme.
 
-## Keys
+### Keys
 
 | Key | Action |
 |---|---|
@@ -116,9 +145,9 @@ notify = true
 
 `--team-requests` turns team requests on regardless of the file. A typo in a setting name stops GitUppa with a message naming it, rather than being ignored.
 
-The `orgs` filter is applied after fetching, so each search still returns at most 50 PRs before filtering.
+> The `orgs` filter is applied after fetching, so each search still returns at most 50 PRs before filtering.
 
-## Terminal title and status
+## Terminal Title and Status
 
 GitUppa keeps the terminal title up to date, for example `GitUppa · 2 review · 2 fix` or `GitUppa · all clear`, so a tab shows what needs you while you work elsewhere. This works in any terminal that supports title changes, such as iTerm2, Terminal.app, kitty, WezTerm, Ghostty, Windows Terminal, Alacritty and tmux (with `set-titles on`). On exit the previous title comes back, or is cleared where the terminal can't restore it.
 
@@ -131,6 +160,23 @@ In Rex, GitUppa also reports a program status, so the pane can alert you when a 
 - **"Rate limited by GitHub"** GitUppa keeps showing cached data until the limit resets.
 - **"gituppa needs an interactive terminal."** Run it directly in a terminal, not through a pipe.
 
+## Built With
+
+* [Ratatui](https://ratatui.rs/)
+* [reqwest](https://github.com/seanmonstar/reqwest)
+* [clap](https://github.com/clap-rs/clap)
+* [Serde](https://serde.rs/)
+* [chrono](https://github.com/chronotope/chrono)
+
+## Versioning
+
+GitUppa follows [SemVer](https://semver.org/). For the versions available, see the [tags](https://github.com/thijskok/gituppa/tags)
+and the [releases](https://github.com/thijskok/gituppa/releases) on this repository.
+
+## Authors
+
+* **Thijs Kok** - *Developer* - [thijskok](https://github.com/thijskok)
+
 ## License
 
-MIT
+GitUppa is open-source software licensed under the [MIT license](LICENSE).
