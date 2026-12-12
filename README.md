@@ -177,6 +177,8 @@ and the [releases](https://github.com/thijskok/gituppa/releases) on this reposit
 
 * **Thijs Kok** - *Developer* - [thijskok](https://github.com/thijskok)
 
+GitUppa is built with [Claude](https://claude.ai). Claude wrote most of the code; I decided what to build, shaped how it looks and behaves, and tested every feature by hand before it went in.
+
 ## License
 
 GitUppa is open-source software licensed under the [MIT license](LICENSE).
