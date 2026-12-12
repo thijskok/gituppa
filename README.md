@@ -9,7 +9,7 @@ A fast terminal client for GitHub. It shows the open pull requests that involve 
 
 Inspired by [Needle](https://github.com/cesarferreira/needle).
 
-![GitUppa in demo mode](https://raw.githubusercontent.com/thijskok/gituppa/main/screenshot.png)
+![GitUppa in demo mode](https://raw.githubusercontent.com/thijskok/gituppa/main/demo.gif)
 
 - [Install](#install)
 - [Login](#login)
