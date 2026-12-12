@@ -565,7 +565,7 @@ mod tests {
 
         #[test]
         fn it_keeps_the_title_readable_at_72_columns() {
-            // Given (a 72-column pane once squeezed titles to 3 characters)
+            // Given
             let reviewed = pr("https://x/7445")
                 .in_repo("globex/globex-storefront-v2")
                 .numbered(7445)
