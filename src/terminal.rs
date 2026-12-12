@@ -19,9 +19,7 @@ pub struct TerminalStatus {
     in_rex: bool,
     /// When false, never report `blocked`, so Rex has nothing to alert on.
     notify: bool,
-    /// The last title written, if any.
     title: Option<String>,
-    /// The last Rex status written, if any.
     status: Option<RexStatus>,
 }
 
@@ -51,7 +49,6 @@ impl TerminalStatus {
         writer.flush()
     }
 
-    /// Writes the title when it changed.
     fn update_title(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
         let title = title_text(app.snapshot.as_ref());
         if self.title.as_ref() == Some(&title) {
@@ -62,7 +59,6 @@ impl TerminalStatus {
         Ok(())
     }
 
-    /// Writes the Rex status when it changed.
     fn update_rex_status(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
         let status = self.apply_notify_setting(rex_status(app));
         if self.status.as_ref() == Some(&status) {
@@ -153,7 +149,6 @@ fn rex_status(app: &App) -> RexStatus {
     }
 }
 
-/// A program status as Rex shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RexStatus {
     state: RexState,
@@ -171,7 +166,6 @@ enum RexState {
 }
 
 impl RexState {
-    /// The state's value in Rex's protocol.
     fn as_str(self) -> &'static str {
         match self {
             RexState::Idle => "idle",

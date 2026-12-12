@@ -33,13 +33,11 @@ const TEMPLATE: &str = r#"# GitUppa configuration. Remove the # in front of a li
 pub struct Config {
     /// Owners (orgs or users) to show; empty means all.
     pub orgs: Vec<String>,
-    /// Whether to start with review requests sent to your teams included.
     pub team_requests: bool,
     /// Seconds between automatic refreshes. The name is the config file's key.
     pub refresh_secs: u64,
     /// Whether Rex may alert when something needs you.
     pub notify: bool,
-    /// Whether to start in the compact layout.
     pub compact: bool,
 }
 
@@ -56,7 +54,6 @@ impl Default for Config {
 }
 
 impl Config {
-    /// The automatic refresh interval.
     pub fn refresh_interval(&self) -> Duration {
         Duration::from_secs(self.refresh_secs)
     }

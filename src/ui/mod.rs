@@ -17,7 +17,6 @@ use crate::app::{App, SnapshotOrigin};
 use crate::model::Snapshot;
 use format::{relative_age, truncate};
 
-/// The label shown in the top border while a refresh runs.
 const REFRESHING: &str = "refreshing";
 
 /// Columns kept for the freshness, so the status beside it never moves: "✻ refreshing".
@@ -233,7 +232,6 @@ fn busy_line(text: &str, now: DateTime<Utc>) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Wrapped lines, centered both ways in `area`.
 fn draw_centered(frame: &mut Frame, area: Rect, lines: Vec<Line<'static>>) {
     let paragraph = Paragraph::new(lines)
         .alignment(Alignment::Center)

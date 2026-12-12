@@ -79,7 +79,6 @@ fn short_duration(duration: Duration) -> String {
     format!("{}h", seconds / 3600)
 }
 
-/// Turns a non-success response into the matching error.
 pub fn check_response(response: &RawResponse) -> Result<(), ApiError> {
     let rate_limited = is_rate_limited(response);
     if (200..300).contains(&response.status) && !rate_limited {
@@ -118,7 +117,6 @@ fn rate_limit_reset(response: &RawResponse) -> Option<DateTime<Utc>> {
         .and_then(|seconds| DateTime::from_timestamp(seconds, 0))
 }
 
-/// The JSON body of a GitHub REST-style error.
 #[derive(Deserialize)]
 struct ErrorBody {
     message: String,

@@ -123,7 +123,6 @@ fn parse_graphql<T: DeserializeOwned>(body: &str) -> Result<(T, Vec<String>), Ap
 }
 
 impl PrNode {
-    /// The model's view of this PR, found by `source`.
     fn into_pr(self, source: Source) -> Pr {
         let ci = self.ci();
         let checks = self.checks();
@@ -155,7 +154,6 @@ impl PrNode {
         }
     }
 
-    /// The PR's latest commit.
     fn head_commit(&self) -> Option<&CommitNode> {
         self.commits
             .nodes
@@ -238,7 +236,6 @@ impl PrNode {
             .count() as u32
     }
 
-    /// When you last submitted a review of this PR.
     fn my_last_review_at(&self) -> Option<DateTime<Utc>> {
         self.reviews
             .nodes
@@ -259,19 +256,16 @@ struct GraphQlResponse<T> {
     errors: Vec<GraphQlError>,
 }
 
-/// One entry of a GraphQL response's `errors`.
 #[derive(Deserialize)]
 struct GraphQlError {
     message: String,
 }
 
-/// The viewer query's `data`.
 #[derive(Deserialize)]
 struct ViewerData {
     viewer: ViewerNode,
 }
 
-/// Mirrors GraphQL `User`, as far as the viewer query asks.
 #[derive(Deserialize)]
 struct ViewerNode {
     login: String,
@@ -286,7 +280,6 @@ struct OrgConnection {
     nodes: Vec<Option<OrgNode>>,
 }
 
-/// Mirrors GraphQL `Organization`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OrgNode {
@@ -310,7 +303,6 @@ struct SearchData {
     reviewed: Nodes<PrNode>,
 }
 
-/// Mirrors GraphQL `PullRequest`, as far as the `PrFields` fragment asks.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PrNode {
@@ -336,20 +328,17 @@ struct Login {
     login: String,
 }
 
-/// Mirrors GraphQL `Repository`, as far as the query asks.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RepoNode {
     name_with_owner: String,
 }
 
-/// Mirrors GraphQL `PullRequestCommit`.
 #[derive(Deserialize)]
 struct CommitWrapper {
     commit: CommitNode,
 }
 
-/// Mirrors GraphQL `Commit`, as far as the query asks.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CommitNode {
@@ -374,14 +363,12 @@ struct ContextsNode {
     status_context_counts_by_state: Vec<StateCount>,
 }
 
-/// How many checks are in one state.
 #[derive(Deserialize)]
 struct StateCount {
     state: String,
     count: u32,
 }
 
-/// A connection asked only for its `totalCount`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Count {
@@ -401,7 +388,6 @@ struct OpinionatedReview {
     state: ReviewState,
 }
 
-/// One of your submitted reviews.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MyReview {

@@ -7,7 +7,6 @@ pub const DEFAULT_HOST: &str = "github.com";
 /// Where the token came from, so error messages can say what to fix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenSource {
-    /// An environment variable, by name.
     Env(&'static str),
     /// The GitHub CLI's login (`gh auth token`).
     Gh,
@@ -37,7 +36,6 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
-    /// The kind that `token`'s prefix announces.
     pub fn from_token(token: &str) -> TokenKind {
         const PREFIXES: [(&str, TokenKind); 4] = [
             ("gho_", TokenKind::OAuth),
@@ -51,7 +49,6 @@ impl TokenKind {
             .map_or(TokenKind::Unknown, |(_, kind)| *kind)
     }
 
-    /// The kind as it reads in the UI.
     pub fn label(self) -> &'static str {
         match self {
             TokenKind::OAuth => "OAuth",
@@ -72,7 +69,6 @@ impl TokenKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub value: String,
-    /// The GitHub server the token is for, such as github.com.
     pub host: String,
     pub source: TokenSource,
     pub kind: TokenKind,
@@ -80,7 +76,6 @@ pub struct Token {
     pub gh_available: bool,
 }
 
-/// Finds a token in the real environment and gh.
 pub fn resolve_from_system() -> Option<Token> {
     resolve(system_env, gh_token)
 }

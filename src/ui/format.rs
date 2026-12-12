@@ -6,7 +6,6 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::model::{Checks, Ci};
 
-/// One character for the CI column.
 pub fn ci_symbol(ci: Ci) -> &'static str {
     match ci {
         Ci::Success => "✓",

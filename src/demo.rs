@@ -14,7 +14,6 @@ use crate::grouping::build_sections;
 use crate::model::{Checks, Ci, Mergeable, Pr, ReviewDecision, Snapshot, Source};
 use crate::worker::{Event, Request};
 
-/// Whose PRs the demo shows.
 const LOGIN: &str = "you";
 
 /// The token demo mode runs with: it is never sent anywhere.

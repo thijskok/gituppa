@@ -103,7 +103,6 @@ fn classify_mine(pr: &Pr) -> (Group, Reason) {
     (Group::Build, Reason::Commented)
 }
 
-/// Whether the head commit is newer than your last review of the PR.
 fn has_new_commits(pr: &Pr) -> bool {
     matches!(
         (pr.head_committed_at, pr.my_last_review_at),

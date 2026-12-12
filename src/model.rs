@@ -34,7 +34,6 @@ pub enum Source {
     Reviewed,
 }
 
-/// The combined result of a PR's checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ci {
     Success,
@@ -44,7 +43,6 @@ pub enum Ci {
     None,
 }
 
-/// Where the PR stands with its reviewers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReviewDecision {
     Approved,
@@ -54,7 +52,6 @@ pub enum ReviewDecision {
     None,
 }
 
-/// Whether the PR merges cleanly into its base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[expect(
     clippy::enum_variant_names,
@@ -67,7 +64,6 @@ pub enum Mergeable {
     Unknown,
 }
 
-/// How far a commit's checks have got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checks {
     pub done: u32,
@@ -77,7 +73,6 @@ pub struct Checks {
 /// An open pull request, as the grouping rules see it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pr {
-    /// The PR's main page.
     pub url: String,
     /// Where to review it: the PR's "files changed" page.
     pub review_url: String,
@@ -102,9 +97,7 @@ pub struct Pr {
     /// Number of reviewers whose latest review counts.
     pub review_count: u32,
     pub mergeable: Mergeable,
-    /// When the latest commit was made.
     pub head_committed_at: Option<DateTime<Utc>>,
-    /// When you last submitted a review, if ever.
     pub my_last_review_at: Option<DateTime<Utc>>,
 }
 
@@ -177,10 +170,8 @@ pub struct Section {
 pub struct Snapshot {
     /// Whose PRs these are.
     pub login: String,
-    /// How many orgs the viewer belongs to.
     pub org_count: usize,
     pub fetched_at: DateTime<Utc>,
-    /// Whether the searches included review requests sent to your teams.
     pub team_requests: bool,
     /// The non-empty groups, in display order.
     pub sections: Vec<Section>,

@@ -19,15 +19,12 @@ pub enum Row {
     Pr { section: usize, index: usize },
 }
 
-/// What a key press asks the main loop to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Nothing for the main loop to do; the app already handled the key.
     None,
     Quit,
-    /// Open this URL in the browser.
     Open(String),
-    /// Put this text on the clipboard.
     Copy(String),
     Refresh,
 }
@@ -37,7 +34,6 @@ pub enum Action {
 pub enum SnapshotOrigin {
     /// Read from disk at startup, so it may be stale or another account's.
     Cache,
-    /// Fetched from GitHub during this run.
     Live,
 }
 
@@ -53,11 +49,9 @@ pub struct App {
     pub enterprise_host: Option<String>,
     pub token_kind: TokenKind,
     pub token_warning: Option<String>,
-    /// Whether searches include review requests sent to your teams.
     pub team_requests: bool,
     /// The team setting of the fetch in flight (or the last one sent).
     in_flight_team_requests: bool,
-    /// A fetch is in flight.
     pub refreshing: bool,
     /// Latest fetch error; cleared by the next successful snapshot.
     pub error: Option<String>,
@@ -76,7 +70,6 @@ pub struct App {
 }
 
 impl App {
-    /// An app with no snapshot yet, set up from the token and the config.
     pub fn new(token: &Token, config: &Config) -> App {
         App {
             orgs: config.orgs.clone(),
@@ -131,7 +124,6 @@ impl App {
         rows
     }
 
-    /// The PR on the selected row, if any.
     pub fn selected_pr(&self) -> Option<&Pr> {
         let row = *self.rows().get(self.list_state.selected()?)?;
         self.pr_at(row)
@@ -200,7 +192,6 @@ impl App {
         self.start_refresh()
     }
 
-    /// Says the browser couldn't be opened, and how to get the link instead.
     pub fn open_failed(&mut self) {
         self.notice = Some("Couldn't open browser. Press y to copy the link.".to_string());
     }
@@ -210,7 +201,6 @@ impl App {
         self.apply_error(format!("Background fetching stopped. Restart {APP_NAME}."));
     }
 
-    /// Updates the app for a key press and returns what the main loop should do about it.
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
         if key.kind != KeyEventKind::Press {
             return Action::None;
@@ -261,7 +251,6 @@ impl App {
             .map(|entry| &entry.pr)
     }
 
-    /// The row among `rows` that shows the PR at `url`.
     fn row_of(&self, rows: &[Row], url: &str) -> Option<usize> {
         rows.iter()
             .position(|row| self.pr_at(*row).is_some_and(|pr| pr.url == url))
@@ -312,7 +301,6 @@ impl App {
         Action::None
     }
 
-    /// Copies the selected PR's link, and says so in the footer.
     fn copy_selected(&mut self) -> Action {
         let Some(url) = self.selected_pr().map(|pr| pr.url.clone()) else {
             return Action::None;
@@ -400,7 +388,6 @@ impl App {
     }
 }
 
-/// Which way to move through the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Direction {
     Up,

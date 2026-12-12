@@ -27,7 +27,6 @@ fn copy_with_system_tool(text: &str) -> io::Result<()> {
     Err(last_error)
 }
 
-/// The clipboard tools to try on this platform, in order.
 fn system_tools() -> &'static [(&'static str, &'static [&'static str])] {
     if cfg!(target_os = "macos") {
         &[("pbcopy", &[])]

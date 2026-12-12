@@ -273,13 +273,11 @@ pub fn app_with(config: &Config) -> App {
 
 /// Test steps for an app, all through its real entry points.
 impl App {
-    /// Shows a freshly fetched snapshot.
     pub fn showing(mut self, snapshot: Snapshot) -> Self {
         self.apply_snapshot(snapshot, SnapshotOrigin::Live);
         self
     }
 
-    /// Shows a snapshot loaded from the cache.
     pub fn showing_cached(mut self, snapshot: Snapshot) -> Self {
         self.apply_snapshot(snapshot, SnapshotOrigin::Cache);
         self

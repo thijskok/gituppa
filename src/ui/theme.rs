@@ -33,14 +33,12 @@ pub fn group_color(group: Group) -> Color {
     }
 }
 
-/// A group's header.
 pub fn group_heading(group: Group) -> Style {
     Style::new()
         .fg(group_color(group))
         .add_modifier(Modifier::BOLD)
 }
 
-/// The rule under a group's header.
 pub fn group_rule(group: Group) -> Style {
     Style::new()
         .fg(group_color(group))
@@ -52,7 +50,6 @@ pub fn group_text(group: Group) -> Style {
     Style::new().fg(group_color(group))
 }
 
-/// The CI column, colored by result.
 pub fn ci_style(ci: Ci) -> Style {
     let color = match ci {
         Ci::Success => Color::Green,

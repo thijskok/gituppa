@@ -10,13 +10,11 @@ use crate::github::{ApiError, Client, FetchResult, Viewer, scope_warnings};
 use crate::grouping::build_sections;
 use crate::model::Snapshot;
 
-/// What the UI asks the worker to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
     Refresh { team_requests: bool },
 }
 
-/// What the worker reports back to the UI.
 pub enum Event {
     /// Sent once, when the viewer is first known.
     Viewer(String),

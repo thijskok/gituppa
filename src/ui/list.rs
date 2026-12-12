@@ -76,7 +76,6 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect, now: DateTime<U
     frame.render_stateful_widget(list, area, &mut app.list_state);
 }
 
-/// A group's header row: its title and how many PRs it holds.
 fn header_item(group: Group, count: usize) -> ListItem<'static> {
     ListItem::new(Line::from(vec![
         Span::styled(group.title(), theme::group_heading(group)),

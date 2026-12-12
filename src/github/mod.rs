@@ -13,7 +13,6 @@ use error::{check_response, error_chain};
 use parse::{parse_prs, parse_viewer, sso_warning};
 use query::{PR_QUERY, VIEWER_QUERY, search_query};
 
-/// An org the viewer belongs to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Org {
     pub login: String,
@@ -21,7 +20,6 @@ pub struct Org {
     pub id: u64,
 }
 
-/// The user the token belongs to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Viewer {
     pub login: String,
@@ -31,7 +29,6 @@ pub struct Viewer {
     pub org_count: usize,
     /// From `X-OAuth-Scopes`; None when GitHub doesn't send it (fine-grained tokens).
     pub scopes: Option<Vec<String>>,
-    /// GraphQL partial errors from the viewer query.
     pub warnings: Vec<String>,
 }
 
@@ -53,7 +50,6 @@ pub struct RawResponse {
 }
 
 impl RawResponse {
-    /// The value of a header, looked up by its lowercase name.
     fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
@@ -88,8 +84,6 @@ pub struct Client {
 }
 
 impl Client {
-    /// A client for `token`.
-    ///
     /// Fails only if the TLS backend can't start (for example, unreadable system
     /// certificates).
     pub fn new(token: String, host: &str) -> Result<Client, ApiError> {
@@ -106,7 +100,6 @@ impl Client {
         })
     }
 
-    /// Fetches who the token belongs to.
     pub fn viewer(&self) -> Result<Viewer, ApiError> {
         let response = self.post(json!({ "query": VIEWER_QUERY }))?;
         check_response(&response)?;
