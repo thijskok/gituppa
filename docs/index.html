@@ -39,6 +39,7 @@
     --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
     --measure: 68ch;
+    --column: 56rem;
   }
 
   * { box-sizing: border-box; }
@@ -179,8 +180,11 @@
   /* Screen */
 
   /* Recorded at 1800 pixels wide, so it stays sharp at twice this size on high-density screens. */
+  .column {
+    max-width: var(--column);
+  }
+
   .screen {
-    max-width: 56rem;
     margin: 0;
   }
 
@@ -198,24 +202,23 @@
     color: var(--overlay);
   }
 
-  /* Sections */
+  /* Below the hero: one column, as wide as the demo */
 
-  section {
-    padding: clamp(3.5rem, 8vw, 6rem) 0 0;
+  .column > section {
+    padding-top: clamp(3.5rem, 8vw, 5.5rem);
   }
 
   h2 {
-    margin: 0 0 0.75rem;
+    margin: 0 0 1.5rem;
     font-family: var(--mono);
     font-weight: 700;
-    font-stretch: 100%;
-    font-size: clamp(1.4rem, 3vw, 2rem);
-    line-height: 1.2;
-    letter-spacing: -0.02em;
+    font-size: clamp(1.25rem, 2.4vw, 1.5rem);
+    line-height: 1.25;
+    letter-spacing: -0.01em;
   }
 
   .lead {
-    margin: 0 0 2.5rem;
+    margin: -0.75rem 0 2rem;
     color: var(--subtext);
   }
 
@@ -226,39 +229,29 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 2.25rem;
-  }
-
-  .group {
-    color: var(--accent);
+    gap: 1.75rem;
   }
 
   .group-title {
-    margin: 0;
-    padding-bottom: 0.45rem;
+    margin: 0 0 0.6rem;
+    padding-bottom: 0.4rem;
     border-bottom: 1px solid var(--accent);
+    color: var(--accent);
     font-family: var(--mono);
     font-weight: 700;
-    font-size: clamp(1rem, 2vw, 1.25rem);
+    font-size: 1rem;
     letter-spacing: 0.01em;
   }
 
-  .group-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.5rem 3rem;
-    padding-top: 0.75rem;
-  }
-
-  .group-body p {
+  .group p {
     margin: 0;
-    color: var(--text);
   }
 
-  .group-body .reasons {
-    font-family: var(--mono);
-    font-size: 0.9rem;
+  .group .reasons {
+    margin-top: 0.25rem;
     color: var(--accent);
+    font-family: var(--mono);
+    font-size: 0.85rem;
   }
 
   .merge   { --accent: var(--merge); }
@@ -267,33 +260,24 @@
   .build   { --accent: var(--build); }
   .waiting { --accent: var(--waiting); }
 
-  /* Keys, framed like the help popup */
+  /* Getting started: a real sequence, so numbered */
 
-  .help {
-    position: relative;
-    max-width: 46rem;
-    margin-top: 2.5rem;
-    padding: 1.75rem clamp(1rem, 3vw, 2rem) 1.25rem;
-    border: 1px solid var(--overlay);
-    border-radius: 14px;
-  }
-
-  .help-title {
-    position: absolute;
-    top: -0.75em;
-    left: 1.25rem;
+  .steps {
     margin: 0;
-    padding: 0 0.5rem;
-    background: var(--base);
-    font-family: var(--mono);
-    font-size: 0.9rem;
-    font-weight: 500;
+    padding-left: 1.6rem;
   }
+
+  .steps li { padding-left: 0.5rem; }
+  .steps li + li { margin-top: 1rem; }
+  .steps li::marker { font-family: var(--mono); color: var(--overlay); }
+  .steps p { margin: 0.25rem 0 0; color: var(--subtext); }
+
+  /* Keys */
 
   .keys {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 0.55rem 2rem;
+    gap: 0.6rem 2rem;
     margin: 0;
   }
 
@@ -304,30 +288,32 @@
     white-space: nowrap;
   }
 
-  .keys dd {
-    margin: 0;
+  .keys dd { margin: 0; }
+
+  .keys .detail { color: var(--subtext); }
+
+  /* GitHub */
+
+  .repo-link {
+    display: inline-block;
+    margin-top: 0.5rem;
+    padding: 0.7rem 1.1rem;
+    border: 1px solid var(--surface);
+    border-radius: 10px;
+    background: var(--mantle);
+    font-family: var(--mono);
+    font-size: 0.95rem;
+    color: var(--text);
+    text-decoration: none;
   }
 
-  .keys .detail {
-    color: var(--subtext);
-  }
-
-  /* Login */
-
-  .sources {
-    margin: 0 0 1.5rem;
-    padding-left: 1.4rem;
-    max-width: var(--measure);
-  }
-
-  .sources li { padding-left: 0.4rem; }
-  .sources li + li { margin-top: 0.4rem; }
-  .sources li::marker { font-family: var(--mono); color: var(--overlay); }
+  .repo-link:hover { border-color: var(--overlay); color: var(--text); }
 
   /* Footer */
 
   footer {
-    margin-top: clamp(4rem, 10vw, 7rem);
+    max-width: var(--column);
+    margin-top: clamp(4rem, 10vw, 6rem);
     padding: 2rem 0 3rem;
     border-top: 1px solid var(--surface);
     color: var(--overlay);
@@ -339,7 +325,6 @@
   footer a { color: var(--subtext); }
 
   @media (max-width: 720px) {
-    .group-body { grid-template-columns: 1fr; }
     .keys { grid-template-columns: 1fr; gap: 0.15rem; }
     .keys dd { margin-bottom: 0.75rem; }
     .command { width: 100%; justify-content: space-between; }
@@ -371,61 +356,66 @@
       </div>
     </section>
 
-    <figure class="screen">
-      <video id="demo" src="demo.mp4" poster="demo.png" width="1800" height="1230" muted loop playsinline preload="metadata"
-             aria-label="GitUppa in demo mode: pull requests grouped under Ready to merge, Awaiting your review, Needs fixing, In progress and Waiting on others, with repo, title, author, CI, age and status columns."></video>
-      <figcaption>Demo mode, with made-up pull requests.</figcaption>
-    </figure>
+    <div class="column">
+      <figure class="screen">
+        <video id="demo" src="demo.mp4" poster="demo.png" width="1800" height="1230" muted loop playsinline preload="metadata"
+               aria-label="GitUppa in demo mode: pull requests grouped under Ready to merge, Awaiting your review, Needs fixing, In progress and Waiting on others, with repo, title, author, CI, age and status columns."></video>
+        <figcaption>Demo mode, with made-up pull requests.</figcaption>
+      </figure>
 
-    <section aria-labelledby="groups">
-      <h2 id="groups">Grouped by who it's waiting on</h2>
-      <p class="lead">Every pull request lands in exactly one group, and its status says why. Empty groups stay hidden, so a quiet day looks quiet.</p>
+      <section aria-labelledby="groups">
+        <h2 id="groups">Grouped by who it's waiting on</h2>
+        <p class="lead">Every pull request lands in exactly one group, and its status says why. Empty groups stay hidden.</p>
 
-      <ol class="groups">
-        <li class="group merge">
-          <h3 class="group-title">READY TO MERGE</h3>
-          <div class="group-body">
+        <ol class="groups">
+          <li class="group merge">
+            <h3 class="group-title">READY TO MERGE</h3>
             <p>Your pull request is approved, its checks pass and it merges cleanly.</p>
             <p class="reasons">ready</p>
-          </div>
-        </li>
-        <li class="group review">
-          <h3 class="group-title">AWAITING YOUR REVIEW</h3>
-          <div class="group-body">
+          </li>
+          <li class="group review">
+            <h3 class="group-title">AWAITING YOUR REVIEW</h3>
             <p>Someone asked for your review, or pushed new commits after you reviewed.</p>
             <p class="reasons">first review, new commits</p>
-          </div>
-        </li>
-        <li class="group fix">
-          <h3 class="group-title">NEEDS FIXING</h3>
-          <div class="group-body">
+          </li>
+          <li class="group fix">
+            <h3 class="group-title">NEEDS FIXING</h3>
             <p>Your pull request is blocked on you: checks fail, changes were requested, or it conflicts.</p>
             <p class="reasons">CI failing, changes requested, conflicts</p>
-          </div>
-        </li>
-        <li class="group build">
-          <h3 class="group-title">IN PROGRESS</h3>
-          <div class="group-body">
+          </li>
+          <li class="group build">
+            <h3 class="group-title">IN PROGRESS</h3>
             <p>Your own work that isn't up for review yet: a draft, no reviewer asked, or only comments so far.</p>
             <p class="reasons">draft, no reviewer yet, commented</p>
-          </div>
-        </li>
-        <li class="group waiting">
-          <h3 class="group-title">WAITING ON OTHERS</h3>
-          <div class="group-body">
+          </li>
+          <li class="group waiting">
+            <h3 class="group-title">WAITING ON OTHERS</h3>
             <p>Nothing to do until someone else moves: CI is running, a reviewer is looking, or you already reviewed.</p>
             <p class="reasons">CI running, in review, in re-review, merge check, you reviewed</p>
-          </div>
-        </li>
-      </ol>
-    </section>
+          </li>
+        </ol>
+      </section>
 
-    <section aria-labelledby="keys">
-      <h2 id="keys">A few keys</h2>
-      <p class="lead">Enter takes you to the page with the next step on it, not just the pull request.</p>
+      <section aria-labelledby="start">
+        <h2 id="start">Getting started</h2>
+        <ol class="steps">
+          <li>
+            Install it with <code>cargo install gituppa</code>.
+            <p>You need Rust 1.88 or later.</p>
+          </li>
+          <li>
+            Log in with the <a href="https://cli.github.com">GitHub CLI</a>: <code>gh auth login</code>.
+            <p>Already logged in to <code>gh</code>? Then there is nothing to do. A token in <code>GITHUB_TOKEN</code> or <code>GH_TOKEN</code> works too, and <code>GH_HOST</code> points it at GitHub Enterprise.</p>
+          </li>
+          <li>
+            Run <code>gituppa</code>.
+            <p>It refreshes in the background every 2 minutes. Press <kbd>?</kbd> for help.</p>
+          </li>
+        </ol>
+      </section>
 
-      <div class="help">
-        <h3 class="help-title">GitUppa help</h3>
+      <section aria-labelledby="keys">
+        <h2 id="keys">Keys</h2>
         <dl class="keys">
           <dt><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>k</kbd> <kbd>j</kbd></dt>
           <dd>Move</dd>
@@ -434,7 +424,7 @@
           <dt><kbd>y</kbd></dt>
           <dd>Copy the link <span class="detail">(also over SSH, where the terminal supports it)</span></dd>
           <dt><kbd>r</kbd></dt>
-          <dd>Refresh now <span class="detail">(it also refreshes every 2 minutes)</span></dd>
+          <dd>Refresh now</dd>
           <dt><kbd>t</kbd></dt>
           <dd>Include review requests sent to your teams</dd>
           <dt><kbd>v</kbd></dt>
@@ -444,18 +434,14 @@
           <dt><kbd>q</kbd></dt>
           <dd>Quit</dd>
         </dl>
-      </div>
-    </section>
+      </section>
 
-    <section aria-labelledby="login">
-      <h2 id="login">Logging in</h2>
-      <p class="lead">GitUppa uses the first token it finds:</p>
-      <ol class="sources">
-        <li><code>GITHUB_TOKEN</code> or <code>GH_TOKEN</code>, when set.</li>
-        <li>Your <a href="https://cli.github.com">GitHub CLI</a> login, through <code>gh auth token</code>.</li>
-      </ol>
-      <p>If you already use <code>gh</code>, there is nothing to set up. GitHub Enterprise works through <code>GH_HOST</code>, as with <code>gh</code>. The <a href="https://github.com/thijskok/gituppa#readme">README</a> covers tokens, configuration and troubleshooting.</p>
-    </section>
+      <section aria-labelledby="github">
+        <h2 id="github">On GitHub</h2>
+        <p>The source, the issues and the full documentation, including configuration and troubleshooting, live on GitHub.</p>
+        <a class="repo-link" href="https://github.com/thijskok/gituppa">thijskok/gituppa on GitHub</a>
+      </section>
+    </div>
   </main>
 
   <footer>
