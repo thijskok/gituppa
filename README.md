@@ -8,7 +8,7 @@
 GitUppa is a fast terminal client for GitHub. It shows the open pull requests that involve you, grouped by what to do next, with their CI and review status.
 It is built using [Rust](https://www.rust-lang.org/), together with [Ratatui](https://ratatui.rs/), and inspired by [Needle](https://github.com/cesarferreira/needle).
 
-![GitUppa in demo mode](https://raw.githubusercontent.com/thijskok/gituppa/main/demo.gif)
+![GitUppa in demo mode](https://raw.githubusercontent.com/thijskok/gituppa/main/docs/demo.gif)
 
 ## Table of Contents
 

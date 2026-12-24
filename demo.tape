@@ -1,6 +1,6 @@
-# Records the demo GIF for the README and the website, from demo mode: vhs demo.tape
+# Records the demo for the README and the website, from demo mode: vhs demo.tape
+# VHS writes only one GIF per tape, so the README shows the website's copy.
 
-Output demo.gif
 Output docs/demo.gif
 Output docs/demo.mp4
 
