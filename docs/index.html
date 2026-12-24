@@ -137,23 +137,53 @@
   }
 
   .install {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 1rem 1.5rem;
     margin-top: 2rem;
   }
 
+  .tabs {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  .tab {
+    position: relative;
+    margin-bottom: -1px;
+    padding: 0.4rem 0.85rem;
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+    background: none;
+    color: var(--overlay);
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+
+  .tab:hover { color: var(--text); }
+
+  .tab[aria-selected="true"] {
+    border-color: var(--surface);
+    background: var(--mantle);
+    color: var(--text);
+  }
+
   .command {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 1rem;
+    width: fit-content;
+    max-width: 100%;
     padding: 0.7rem 0.7rem 0.7rem 1.1rem;
     border: 1px solid var(--surface);
-    border-radius: 10px;
+    border-radius: 0 10px 10px 10px;
     background: var(--mantle);
     font-family: var(--mono);
     font-size: 0.95rem;
+  }
+
+  .command code {
+    overflow-x: auto;
+    white-space: nowrap;
   }
 
   .command .prompt { color: var(--overlay); user-select: none; }
@@ -172,7 +202,7 @@
   .command button:hover { color: var(--text); }
 
   .install .demo-hint {
-    margin: 0;
+    margin: 1rem 0 0;
     color: var(--subtext);
     font-size: 0.95rem;
   }
@@ -348,8 +378,16 @@
       <p class="intro">A fast terminal client for GitHub. It finds the pull requests that involve you, across every org you belong to, and shows which ones are waiting on you, with CI and review status at a glance.</p>
 
       <div class="install">
-        <div class="command">
-          <code><span class="prompt">$ </span><span id="install-command">cargo install gituppa</span></code>
+        <div class="tabs" role="tablist" aria-label="Install with">
+          <button type="button" role="tab" class="tab" id="tab-brew" aria-controls="install-panel" aria-selected="true"
+                  data-prompt="$" data-command="brew install thijskok/tap/gituppa">Homebrew</button>
+          <button type="button" role="tab" class="tab" id="tab-powershell" aria-controls="install-panel" aria-selected="false" tabindex="-1"
+                  data-prompt="PS>" data-command="powershell -ExecutionPolicy Bypass -c &quot;irm https://github.com/thijskok/gituppa/releases/latest/download/gituppa-installer.ps1 | iex&quot;">PowerShell</button>
+          <button type="button" role="tab" class="tab" id="tab-cargo" aria-controls="install-panel" aria-selected="false" tabindex="-1"
+                  data-prompt="$" data-command="cargo install gituppa">Cargo</button>
+        </div>
+        <div class="command" role="tabpanel" id="install-panel" aria-labelledby="tab-brew">
+          <code><span class="prompt" id="install-prompt">$</span> <span id="install-command">brew install thijskok/tap/gituppa</span></code>
           <button type="button" id="copy" aria-describedby="install-command">Copy</button>
         </div>
         <p class="demo-hint">Just looking? Run <code>gituppa --demo</code>, no login needed.</p>
@@ -400,8 +438,8 @@
         <h2 id="start">Getting started</h2>
         <ol class="steps">
           <li>
-            Install it with <code>cargo install gituppa</code>.
-            <p>You need Rust 1.88 or later.</p>
+            Install it with Homebrew: <code>brew install thijskok/tap/gituppa</code>.
+            <p>No Homebrew? Use the <a href="https://github.com/thijskok/gituppa#installing">install script</a>, <code>cargo install gituppa</code>, or a binary from the <a href="https://github.com/thijskok/gituppa/releases/latest">latest release</a>, also for Windows.</p>
           </li>
           <li>
             Log in with the <a href="https://cli.github.com">GitHub CLI</a>: <code>gh auth login</code>.
@@ -455,6 +493,35 @@
     const demo = document.getElementById("demo");
     demo.autoplay = true;
     demo.play().catch(() => { demo.controls = true; });
+  }
+
+  const tabs = [...document.querySelectorAll(".tab")];
+  const panel = document.getElementById("install-panel");
+
+  function selectTab(selected) {
+    for (const tab of tabs) {
+      const isSelected = tab === selected;
+      tab.setAttribute("aria-selected", isSelected);
+      tab.tabIndex = isSelected ? 0 : -1;
+    }
+    panel.setAttribute("aria-labelledby", selected.id);
+    document.getElementById("install-prompt").textContent = selected.dataset.prompt;
+    document.getElementById("install-command").textContent = selected.dataset.command;
+  }
+
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => selectTab(tab));
+    tab.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!step) return;
+      const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
+      selectTab(next);
+      next.focus();
+    });
+  }
+
+  if (/Windows/.test(navigator.userAgent)) {
+    selectTab(document.getElementById("tab-powershell"));
   }
 
   const button = document.getElementById("copy");

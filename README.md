@@ -34,26 +34,37 @@ These instructions will get GitUppa installed and showing your pull requests in 
 
 ### Prerequisites
 
-In order to run GitUppa, you have to make sure the following are available:
-
-* Rust 1.88 or later, with Cargo
-* A GitHub account
-
-This tool is not required, but makes logging in effortless:
-
-* The [GitHub CLI](https://cli.github.com) (`gh`)
+All you need is a GitHub account. The [GitHub CLI](https://cli.github.com) (`gh`) is not required, but makes logging in effortless.
 
 > Just want to look around first? Run `gituppa --demo` after installing. It shows made-up pull requests and needs no login.
 
 ### Installing
 
-Install GitUppa from crates.io:
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```bash
+brew install thijskok/tap/gituppa
+```
+
+With the install script, on macOS or Linux:
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/thijskok/gituppa/releases/latest/download/gituppa-installer.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/thijskok/gituppa/releases/latest/download/gituppa-installer.ps1 | iex"
+```
+
+With Cargo, if you have Rust 1.88 or later:
 
 ```bash
 cargo install gituppa
 ```
 
-To update later, run the same command with `--force`.
+You can also download a binary from the [latest release](https://github.com/thijskok/gituppa/releases/latest). To update, run the same command again (`brew upgrade gituppa` for Homebrew, `cargo install gituppa --force` for Cargo).
 
 ### Logging In
 
