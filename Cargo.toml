@@ -10,7 +10,7 @@ homepage = "https://gituppa.thijskok.nl"
 keywords = ["github", "pull-requests", "tui", "terminal", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 # Only the README and the website need these; the README links to them on GitHub.
-exclude = ["screenshot.png", "demo.gif", "demo.tape", "docs"]
+exclude = ["screenshot.png", "demo.gif", "demo.tape", "compact.tape", "docs"]
 
 [dependencies]
 base64 = "0.23.1"
