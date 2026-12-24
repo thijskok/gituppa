@@ -156,7 +156,7 @@ notify = true
 
 `--team-requests` turns team requests on regardless of the file. A typo in a setting name stops GitUppa with a message naming it, rather than being ignored.
 
-> The `orgs` filter is applied after fetching, so each search still returns at most 50 PRs before filtering.
+> Each search reads up to 200 PRs, the most recently updated first, and GitUppa warns when it leaves any out. The `orgs` filter is applied after fetching, so PRs from other orgs count toward that limit.
 
 ## Terminal Title and Status
 

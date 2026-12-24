@@ -1,6 +1,11 @@
 {
   "data": {
     "reviewRequested": {
+      "issueCount": 1,
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+      },
       "nodes": [
         {
           "url": "https://github.com/acme/api/pull/812",
@@ -45,6 +50,11 @@
       ]
     },
     "assigned": {
+      "issueCount": 1,
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+      },
       "nodes": [
         {
           "url": "https://github.com/acme/api/pull/812",
@@ -89,6 +99,11 @@
       ]
     },
     "authored": {
+      "issueCount": 2,
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+      },
       "nodes": [
         {
           "url": "https://github.com/globex/site/pull/8",
@@ -196,6 +211,11 @@
       ]
     },
     "reviewed": {
+      "issueCount": 1,
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+      },
       "nodes": [
         {
           "url": "https://github.com/acme/api/pull/790",

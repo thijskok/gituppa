@@ -1,11 +1,11 @@
 //! Turns GitHub's GraphQL responses into the model. GitHub's own shapes stay in this file:
-//! the rest of the app only sees `Pr`, `Viewer` and `FetchResult`.
+//! the rest of the app only sees `Pr`, `Viewer` and `SearchPage`.
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::{ApiError, FetchResult, Org, RawResponse, Viewer};
+use super::{ApiError, Org, RawResponse, SearchPage, Viewer};
 use crate::model::{Checks, Ci, Mergeable, Pr, ReviewDecision, Source};
 
 /// Reads the viewer query: login, orgs, token scopes and any partial errors.
@@ -42,26 +42,22 @@ fn scopes_from_header(response: &RawResponse) -> Option<Vec<String>> {
     })
 }
 
-/// Reads the four searches into PRs, each tagged with the search that found it.
-pub fn parse_prs(body: &str) -> Result<FetchResult, ApiError> {
-    let (data, warnings): (SearchData, Vec<String>) = parse_graphql(body)?;
-    let searches = [
-        (data.review_requested, Source::ReviewRequested),
-        (data.assigned, Source::Assigned),
-        (data.authored, Source::Authored),
-        (data.reviewed, Source::Reviewed),
+/// Reads the first page of each of the four searches, its PRs tagged with that search.
+pub fn parse_first_pages(body: &str) -> Result<(Vec<SearchPage>, Vec<String>), ApiError> {
+    let (data, warnings): (FirstPagesData, Vec<String>) = parse_graphql(body)?;
+    let pages = vec![
+        data.review_requested.into_page(Source::ReviewRequested),
+        data.assigned.into_page(Source::Assigned),
+        data.authored.into_page(Source::Authored),
+        data.reviewed.into_page(Source::Reviewed),
     ];
-    let prs = searches
-        .into_iter()
-        .flat_map(|(results, source)| {
-            results
-                .nodes
-                .into_iter()
-                .flatten()
-                .map(move |node| node.into_pr(source))
-        })
-        .collect();
-    Ok(FetchResult { prs, warnings })
+    Ok((pages, warnings))
+}
+
+/// Reads a later page of the search for `source`.
+pub fn parse_next_page(body: &str, source: Source) -> Result<(SearchPage, Vec<String>), ApiError> {
+    let (data, warnings): (NextPageData, Vec<String>) = parse_graphql(body)?;
+    Ok((data.search.into_page(source), warnings))
 }
 
 /// Names the orgs GitHub left out because the token isn't authorized for their SSO.
@@ -293,14 +289,55 @@ struct Nodes<T> {
     nodes: Vec<Option<T>>,
 }
 
-/// The PR query's `data`: one result list per search alias.
+/// The `FirstPages` query's `data`: one search per alias.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SearchData {
-    review_requested: Nodes<PrNode>,
-    assigned: Nodes<PrNode>,
-    authored: Nodes<PrNode>,
-    reviewed: Nodes<PrNode>,
+struct FirstPagesData {
+    review_requested: SearchConnection,
+    assigned: SearchConnection,
+    authored: SearchConnection,
+    reviewed: SearchConnection,
+}
+
+#[derive(Deserialize)]
+struct NextPageData {
+    search: SearchConnection,
+}
+
+/// Mirrors GraphQL `SearchResultItemConnection`: one page of results and the total.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchConnection {
+    issue_count: usize,
+    page_info: PageInfo,
+    nodes: Vec<Option<PrNode>>,
+}
+
+impl SearchConnection {
+    fn into_page(self, source: Source) -> SearchPage {
+        let next_cursor = self
+            .page_info
+            .end_cursor
+            .filter(|_| self.page_info.has_next_page);
+        SearchPage {
+            source,
+            prs: self
+                .nodes
+                .into_iter()
+                .flatten()
+                .map(|node| node.into_pr(source))
+                .collect(),
+            total: self.issue_count,
+            next_cursor,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageInfo {
+    has_next_page: bool,
+    end_cursor: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -476,21 +513,34 @@ mod tests {
     use super::*;
     use crate::test_support::{fixture, orgs, response};
 
-    fn prs_from(result: &FetchResult, source: Source) -> Vec<&Pr> {
-        result
-            .prs
-            .iter()
-            .filter(|pr| pr.sources == [source])
-            .collect()
+    /// The PRs on the first pages of all four searches in `body`.
+    fn all_prs(body: &str) -> Vec<Pr> {
+        let (pages, _) = parse_first_pages(body).unwrap();
+        pages.into_iter().flat_map(|page| page.prs).collect()
+    }
+
+    fn page_of(pages: &[SearchPage], source: Source) -> &SearchPage {
+        pages.iter().find(|page| page.source == source).unwrap()
+    }
+
+    fn prs_from(prs: &[Pr], source: Source) -> Vec<&Pr> {
+        prs.iter().filter(|pr| pr.sources == [source]).collect()
     }
 
     fn fixture_pr(number: u64) -> Pr {
-        let fetched = parse_prs(&fixture("search_ok.json")).unwrap();
-        fetched
-            .prs
+        all_prs(&fixture("search_ok.json"))
             .into_iter()
             .find(|pr| pr.number == number)
             .unwrap()
+    }
+
+    /// A search result with `nodes` and nothing beyond them.
+    fn single_page(nodes: Vec<serde_json::Value>) -> serde_json::Value {
+        serde_json::json!({
+            "issueCount": nodes.len(),
+            "pageInfo": {"hasNextPage": false, "endCursor": null},
+            "nodes": nodes
+        })
     }
 
     /// One PR of yours, parsed from a search response whose node takes `fields` over the
@@ -506,11 +556,11 @@ mod tests {
         for (key, value) in fields.as_object().unwrap() {
             node[key] = value.clone();
         }
-        let empty = serde_json::json!({"nodes": []});
+        let empty = single_page(vec![]);
         let body = serde_json::json!({"data": {
-            "reviewRequested": empty, "assigned": empty, "authored": {"nodes": [node]}, "reviewed": empty
+            "reviewRequested": empty, "assigned": empty, "authored": single_page(vec![node]), "reviewed": empty
         }});
-        parse_prs(&body.to_string()).unwrap().prs.remove(0)
+        all_prs(&body.to_string()).remove(0)
     }
 
     fn decision_of(review_decision: Option<&str>, opinionated: &[&str]) -> ReviewDecision {
@@ -607,6 +657,92 @@ mod tests {
         }
     }
 
+    mod paging {
+        use super::*;
+
+        /// A `FirstPages` response whose "reviewed" search matches 340 PRs and has more
+        /// after its first page.
+        fn reviewed_with_more_pages() -> String {
+            let empty = single_page(vec![]);
+            serde_json::json!({"data": {
+                "reviewRequested": empty, "assigned": empty, "authored": empty,
+                "reviewed": {
+                    "issueCount": 340,
+                    "pageInfo": {"hasNextPage": true, "endCursor": "Y3Vyc29yOjUw"},
+                    "nodes": []
+                }
+            }})
+            .to_string()
+        }
+
+        #[test]
+        fn it_reads_one_first_page_per_search() {
+            // Given
+            let body = fixture("search_ok.json");
+
+            // When
+            let (pages, _) = parse_first_pages(&body).unwrap();
+
+            // Then
+            let sources: Vec<Source> = pages.iter().map(|page| page.source).collect();
+            assert_eq!(
+                sources,
+                [
+                    Source::ReviewRequested,
+                    Source::Assigned,
+                    Source::Authored,
+                    Source::Reviewed
+                ]
+            );
+        }
+
+        #[test]
+        fn it_reads_the_total_and_where_the_next_page_starts() {
+            // Given
+            let body = reviewed_with_more_pages();
+
+            // When
+            let (pages, _) = parse_first_pages(&body).unwrap();
+
+            // Then
+            let reviewed = page_of(&pages, Source::Reviewed);
+            assert_eq!(reviewed.total, 340);
+            assert_eq!(reviewed.next_cursor.as_deref(), Some("Y3Vyc29yOjUw"));
+        }
+
+        #[test]
+        fn it_ignores_the_cursor_on_the_last_page() {
+            // Given (GitHub also sends an end cursor when no page follows)
+            let body = serde_json::json!({"data": {"search": {
+                "issueCount": 1,
+                "pageInfo": {"hasNextPage": false, "endCursor": "Y3Vyc29yOjE="},
+                "nodes": []
+            }}})
+            .to_string();
+
+            // When
+            let (page, _) = parse_next_page(&body, Source::Reviewed).unwrap();
+
+            // Then
+            assert_eq!(page.next_cursor, None);
+        }
+
+        #[test]
+        fn it_tags_a_next_page_with_its_search() {
+            // Given
+            let node = serde_json::from_str::<serde_json::Value>(&fixture("search_ok.json"))
+                .unwrap()["data"]["reviewRequested"]["nodes"][0]
+                .clone();
+            let body = serde_json::json!({"data": {"search": single_page(vec![node])}}).to_string();
+
+            // When
+            let (page, _) = parse_next_page(&body, Source::Reviewed).unwrap();
+
+            // Then
+            assert_eq!(page.prs[0].sources, [Source::Reviewed]);
+        }
+    }
+
     mod prs {
         use super::*;
 
@@ -616,7 +752,7 @@ mod tests {
             let body = fixture("search_ok.json");
 
             // When
-            let fetched = parse_prs(&body).unwrap();
+            let fetched = all_prs(&body);
 
             // Then
             let pr = prs_from(&fetched, Source::ReviewRequested)[0];
@@ -638,7 +774,7 @@ mod tests {
             let body = fixture("search_ok.json");
 
             // When
-            let fetched = parse_prs(&body).unwrap();
+            let fetched = all_prs(&body);
 
             // Then
             assert_eq!(prs_from(&fetched, Source::ReviewRequested).len(), 1);
@@ -653,7 +789,7 @@ mod tests {
             let body = fixture("search_ok.json");
 
             // When
-            let fetched = parse_prs(&body).unwrap();
+            let fetched = all_prs(&body);
 
             // Then
             let pr = prs_from(&fetched, Source::ReviewRequested)[0];
@@ -666,7 +802,7 @@ mod tests {
             let body = fixture("search_ok.json");
 
             // When
-            let fetched = parse_prs(&body).unwrap();
+            let fetched = all_prs(&body);
 
             // Then
             let pr = prs_from(&fetched, Source::ReviewRequested)[0];
@@ -705,7 +841,7 @@ mod tests {
             let body = fixture("search_nulls.json");
 
             // When
-            let fetched = parse_prs(&body).unwrap();
+            let fetched = all_prs(&body);
 
             // Then
             assert_eq!(prs_from(&fetched, Source::ReviewRequested).len(), 1);
@@ -717,7 +853,7 @@ mod tests {
             let body = fixture("search_nulls.json");
 
             // When
-            let fetched = parse_prs(&body).unwrap();
+            let fetched = all_prs(&body);
 
             // Then
             assert_eq!(
@@ -732,7 +868,7 @@ mod tests {
             let body = fixture("search_nulls.json");
 
             // When
-            let fetched = parse_prs(&body).unwrap();
+            let fetched = all_prs(&body);
 
             // Then
             let pr = prs_from(&fetched, Source::ReviewRequested)[0];
@@ -746,7 +882,7 @@ mod tests {
             let body = fixture("search_nulls.json");
 
             // When
-            let fetched = parse_prs(&body).unwrap();
+            let fetched = all_prs(&body);
 
             // Then
             let pr = prs_from(&fetched, Source::Assigned)[0];
@@ -911,14 +1047,14 @@ mod tests {
             let body = fixture("search_partial_errors.json");
 
             // When
-            let fetched = parse_prs(&body).unwrap();
+            let (pages, warnings) = parse_first_pages(&body).unwrap();
 
             // Then
             assert_eq!(
-                fetched.warnings,
+                warnings,
                 vec!["GitHub: Resource protected by organization SAML enforcement.".to_string()]
             );
-            assert_eq!(prs_from(&fetched, Source::Authored).len(), 2);
+            assert_eq!(page_of(&pages, Source::Authored).prs.len(), 2);
         }
 
         #[test]
@@ -927,7 +1063,7 @@ mod tests {
             let body = r#"{"errors":[{"message":"Something broke"}]}"#;
 
             // When
-            let result = parse_prs(body);
+            let result = parse_first_pages(body);
 
             // Then
             assert_eq!(

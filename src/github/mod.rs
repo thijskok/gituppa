@@ -1,7 +1,9 @@
 mod error;
 mod parse;
 mod query;
+mod search;
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use serde_json::json;
@@ -10,7 +12,7 @@ use crate::auth::{TokenKind, is_enterprise_server};
 use crate::model::{Pr, Source};
 pub use error::ApiError;
 use error::{check_response, error_chain};
-use parse::{parse_prs, parse_viewer, sso_warning};
+use parse::{parse_first_pages, parse_next_page, parse_viewer, sso_warning};
 use query::{PR_QUERY, VIEWER_QUERY, search_query};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +41,17 @@ pub struct FetchResult {
     pub prs: Vec<Pr>,
     /// GraphQL partial errors and SSO warnings.
     pub warnings: Vec<String>,
+}
+
+/// One page of a search's results.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchPage {
+    pub source: Source,
+    pub prs: Vec<Pr>,
+    /// How many PRs the whole search matches.
+    pub total: usize,
+    /// Where the next page starts, or None on the last page.
+    pub next_cursor: Option<String>,
 }
 
 /// Transport-independent view of an HTTP response. Header names are lowercase.
@@ -106,7 +119,8 @@ impl Client {
         parse_viewer(&response)
     }
 
-    /// Runs the four searches in one request, with the viewer's orgs to name in SSO warnings.
+    /// Runs the four searches: their first pages in one request, then any further pages of
+    /// a search with more results. SSO warnings name orgs from the viewer's org list.
     pub fn pull_requests(
         &self,
         viewer: &Viewer,
@@ -114,6 +128,7 @@ impl Client {
     ) -> Result<FetchResult, ApiError> {
         let body = json!({
             "query": PR_QUERY,
+            "operationName": "FirstPages",
             "variables": {
                 "login": viewer.login,
                 "reviewRequested": search_query(Source::ReviewRequested, team_requests),
@@ -124,11 +139,41 @@ impl Client {
         });
         let response = self.post(body)?;
         check_response(&response)?;
-        let mut result = parse_prs(&response.body)?;
-        result
-            .warnings
-            .extend(sso_warning(&response, &viewer.orgs, &self.host));
-        Ok(result)
+        let (first_pages, mut warnings) = parse_first_pages(&response.body)?;
+        warnings.extend(sso_warning(&response, &viewer.orgs, &self.host));
+
+        let mut prs = Vec::new();
+        for first_page in first_pages {
+            let source = first_page.source;
+            let query = search_query(source, team_requests);
+            let search = search::read_all(first_page, |cursor| {
+                self.next_page(&viewer.login, &query, source, cursor)
+            })?;
+            prs.extend(search.prs);
+            warnings.extend(search.warnings);
+        }
+        Ok(FetchResult {
+            prs,
+            warnings: without_repeats(warnings),
+        })
+    }
+
+    /// The page after `cursor` of the search `query`, its PRs tagged with `source`.
+    fn next_page(
+        &self,
+        login: &str,
+        query: &str,
+        source: Source,
+        cursor: &str,
+    ) -> Result<(SearchPage, Vec<String>), ApiError> {
+        let body = json!({
+            "query": PR_QUERY,
+            "operationName": "NextPage",
+            "variables": { "login": login, "search": query, "after": cursor }
+        });
+        let response = self.post(body)?;
+        check_response(&response)?;
+        parse_next_page(&response.body, source)
     }
 
     /// Sends a GraphQL request and returns the response whatever its status.
@@ -160,6 +205,14 @@ impl Client {
             body,
         })
     }
+}
+
+/// `warnings` with each one only once, in their first order: every page of a search can
+/// repeat the same partial error.
+fn without_repeats(mut warnings: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    warnings.retain(|warning| seen.insert(warning.clone()));
+    warnings
 }
 
 /// Where `host` serves its GraphQL API. GitHub Enterprise Server serves it under `/api`;
@@ -229,6 +282,22 @@ mod tests {
 
             // Then
             assert!(warnings.is_empty());
+        }
+    }
+
+    mod repeated_warnings {
+        use super::*;
+
+        #[test]
+        fn it_keeps_each_warning_once_in_its_first_place() {
+            // Given
+            let warnings = vec!["a".to_string(), "b".to_string(), "a".to_string()];
+
+            // When
+            let kept = without_repeats(warnings);
+
+            // Then
+            assert_eq!(kept, vec!["a".to_string(), "b".to_string()]);
         }
     }
 

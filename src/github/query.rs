@@ -1,7 +1,8 @@
 use crate::model::Source;
 
 /// The GitHub search for one source. With `team_requests`, review requests include those
-/// sent to your teams.
+/// sent to your teams. The most recently updated come first, so a search cut short by
+/// paging keeps those.
 pub fn search_query(source: Source, team_requests: bool) -> String {
     let filter = match source {
         Source::ReviewRequested if team_requests => "review-requested:@me",
@@ -10,7 +11,7 @@ pub fn search_query(source: Source, team_requests: bool) -> String {
         Source::Authored => "author:@me",
         Source::Reviewed => "reviewed-by:@me -author:@me",
     };
-    format!("is:pr is:open archived:false {filter}")
+    format!("is:pr is:open archived:false sort:updated-desc {filter}")
 }
 
 /// Who the token belongs to, and their orgs.
@@ -26,19 +27,31 @@ query {
 }
 "#;
 
-/// One request, four searches. Each alias tags its PRs with one `Source`.
+/// Two operations that share the PR fields: `FirstPages` runs the four searches in one
+/// request, each alias tagging its PRs with one `Source`. `NextPage` fetches one search's
+/// next page, for a search with more results than fit on its first.
 pub const PR_QUERY: &str = r#"
-query(
+query FirstPages(
   $login: String!
   $reviewRequested: String!
   $assigned: String!
   $authored: String!
   $reviewed: String!
 ) {
-  reviewRequested: search(query: $reviewRequested, type: ISSUE, first: 50) { nodes { ...PrFields } }
-  assigned: search(query: $assigned, type: ISSUE, first: 50) { nodes { ...PrFields } }
-  authored: search(query: $authored, type: ISSUE, first: 50) { nodes { ...PrFields } }
-  reviewed: search(query: $reviewed, type: ISSUE, first: 50) { nodes { ...PrFields } }
+  reviewRequested: search(query: $reviewRequested, type: ISSUE, first: 50) { ...SearchFields }
+  assigned: search(query: $assigned, type: ISSUE, first: 50) { ...SearchFields }
+  authored: search(query: $authored, type: ISSUE, first: 50) { ...SearchFields }
+  reviewed: search(query: $reviewed, type: ISSUE, first: 50) { ...SearchFields }
+}
+
+query NextPage($login: String!, $search: String!, $after: String!) {
+  search(query: $search, type: ISSUE, first: 50, after: $after) { ...SearchFields }
+}
+
+fragment SearchFields on SearchResultItemConnection {
+  issueCount
+  pageInfo { hasNextPage endCursor }
+  nodes { ...PrFields }
 }
 
 fragment PrFields on PullRequest {
@@ -97,7 +110,7 @@ mod tests {
         // Then
         assert_eq!(
             query,
-            "is:pr is:open archived:false user-review-requested:@me"
+            "is:pr is:open archived:false sort:updated-desc user-review-requested:@me"
         );
     }
 
@@ -110,7 +123,10 @@ mod tests {
         let query = search_query(Source::ReviewRequested, team_requests);
 
         // Then
-        assert_eq!(query, "is:pr is:open archived:false review-requested:@me");
+        assert_eq!(
+            query,
+            "is:pr is:open archived:false sort:updated-desc review-requested:@me"
+        );
     }
 
     #[test]
@@ -122,7 +138,10 @@ mod tests {
         let query = search_query(Source::Assigned, team_requests);
 
         // Then
-        assert_eq!(query, "is:pr is:open archived:false assignee:@me");
+        assert_eq!(
+            query,
+            "is:pr is:open archived:false sort:updated-desc assignee:@me"
+        );
     }
 
     #[test]
@@ -134,7 +153,10 @@ mod tests {
         let query = search_query(Source::Authored, team_requests);
 
         // Then
-        assert_eq!(query, "is:pr is:open archived:false author:@me");
+        assert_eq!(
+            query,
+            "is:pr is:open archived:false sort:updated-desc author:@me"
+        );
     }
 
     #[test]
@@ -148,7 +170,7 @@ mod tests {
         // Then
         assert_eq!(
             query,
-            "is:pr is:open archived:false reviewed-by:@me -author:@me"
+            "is:pr is:open archived:false sort:updated-desc reviewed-by:@me -author:@me"
         );
     }
 
@@ -161,6 +183,9 @@ mod tests {
         let query = search_query(Source::Authored, team_requests);
 
         // Then
-        assert_eq!(query, "is:pr is:open archived:false author:@me");
+        assert_eq!(
+            query,
+            "is:pr is:open archived:false sort:updated-desc author:@me"
+        );
     }
 }
