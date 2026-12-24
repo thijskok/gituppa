@@ -178,7 +178,9 @@
 
   /* Screen */
 
+  /* Recorded at 1800 pixels wide, so it stays sharp at twice this size on high-density screens. */
   .screen {
+    max-width: 56rem;
     margin: 0;
   }
 
@@ -370,7 +372,7 @@
     </section>
 
     <figure class="screen">
-      <video id="demo" src="demo.mp4" poster="demo.png" width="1200" height="820" muted loop playsinline preload="metadata"
+      <video id="demo" src="demo.mp4" poster="demo.png" width="1800" height="1230" muted loop playsinline preload="metadata"
              aria-label="GitUppa in demo mode: pull requests grouped under Ready to merge, Awaiting your review, Needs fixing, In progress and Waiting on others, with repo, title, author, CI, age and status columns."></video>
       <figcaption>Demo mode, with made-up pull requests.</figcaption>
     </figure>
