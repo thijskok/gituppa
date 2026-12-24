@@ -123,6 +123,7 @@ impl PrNode {
         let ci = self.ci();
         let checks = self.checks();
         let review_decision = self.review_decision();
+        let requested_reviewers = self.requested_reviewers();
         let review_count = self.review_count();
         let head_committed_at = self.head_commit().map(|commit| commit.committed_date);
         let my_last_review_at = self.my_last_review_at();
@@ -142,7 +143,7 @@ impl PrNode {
             ci,
             checks,
             review_decision,
-            pending_review_requests: self.review_requests.total_count,
+            requested_reviewers,
             review_count,
             mergeable: self.mergeable.into(),
             head_committed_at,
@@ -213,6 +214,23 @@ impl PrNode {
             return ReviewDecision::Approved;
         }
         ReviewDecision::None
+    }
+
+    /// Who was asked to review and hasn't yet. A deleted account or team still counts, as
+    /// "ghost" like a deleted author.
+    fn requested_reviewers(&self) -> Vec<String> {
+        self.review_requests
+            .nodes
+            .iter()
+            .flatten()
+            .map(|request| {
+                request
+                    .requested_reviewer
+                    .as_ref()
+                    .and_then(RequestedReviewer::name)
+                    .unwrap_or_else(|| "ghost".to_string())
+            })
+            .collect()
     }
 
     /// Reviewers whose latest review still counts: not the PR's author (commenting on your
@@ -353,7 +371,7 @@ struct PrNode {
     author: Option<Login>,
     repository: RepoNode,
     commits: Nodes<CommitWrapper>,
-    review_requests: Count,
+    review_requests: Nodes<ReviewRequest>,
     latest_reviews: Nodes<LatestReview>,
     latest_opinionated_reviews: Nodes<OpinionatedReview>,
     reviews: Nodes<MyReview>,
@@ -408,8 +426,22 @@ struct StateCount {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Count {
-    total_count: u32,
+struct ReviewRequest {
+    requested_reviewer: Option<RequestedReviewer>,
+}
+
+/// Mirrors GraphQL `RequestedReviewer`: a user, bot or mannequin has a login, a team a
+/// slug. Null when the account or team was deleted.
+#[derive(Deserialize)]
+struct RequestedReviewer {
+    login: Option<String>,
+    slug: Option<String>,
+}
+
+impl RequestedReviewer {
+    fn name(&self) -> Option<String> {
+        self.login.clone().or_else(|| self.slug.clone())
+    }
 }
 
 /// A reviewer's latest review, with who left it.
@@ -550,7 +582,7 @@ mod tests {
             "url": "https://github.com/acme/api/pull/1", "number": 1, "title": "t", "isDraft": false,
             "updatedAt": "2026-12-06T10:00:00Z", "reviewDecision": null, "mergeable": "UNKNOWN",
             "author": {"login": "tkok"}, "repository": {"nameWithOwner": "acme/api"},
-            "commits": {"nodes": []}, "reviews": {"nodes": []}, "reviewRequests": {"totalCount": 0},
+            "commits": {"nodes": []}, "reviews": {"nodes": []}, "reviewRequests": {"nodes": []},
             "latestReviews": {"nodes": []}, "latestOpinionatedReviews": {"nodes": []}
         });
         for (key, value) in fields.as_object().unwrap() {
@@ -765,7 +797,6 @@ mod tests {
             assert_eq!(pr.review_decision, ReviewDecision::ReviewRequired);
             assert_eq!(pr.mergeable, Mergeable::Mergeable);
             assert_eq!(pr.updated_at.to_rfc3339(), "2026-12-06T10:00:00+00:00");
-            assert_eq!(pr.pending_review_requests, 2);
         }
 
         #[test]
@@ -1023,6 +1054,30 @@ mod tests {
 
             // Then
             assert_eq!(decision, ReviewDecision::None);
+        }
+
+        #[test]
+        fn it_names_requested_teams_by_their_short_name() {
+            // Given (#812 waits on mira and the backend team)
+            let pr = fixture_pr(812);
+
+            // When
+            let reviewers = pr.requested_reviewers;
+
+            // Then
+            assert_eq!(reviewers, ["mira", "backend"]);
+        }
+
+        #[test]
+        fn it_names_a_deleted_reviewer_ghost() {
+            // Given
+            let requests = serde_json::json!({"nodes": [{"requestedReviewer": null}]});
+
+            // When
+            let pr = own_pr(serde_json::json!({ "reviewRequests": requests }));
+
+            // Then
+            assert_eq!(pr.requested_reviewers, ["ghost"]);
         }
 
         #[test]

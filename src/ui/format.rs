@@ -1,10 +1,10 @@
-//! Small text helpers for rendering: CI symbols and relative ages.
+//! Small text helpers for rendering: CI symbols, relative ages and statuses.
 
 use chrono::{DateTime, Utc};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::model::{Checks, Ci};
+use crate::model::{Checks, Ci, Entry, Reason};
 
 pub fn ci_symbol(ci: Ci) -> &'static str {
     match ci {
@@ -43,6 +43,29 @@ pub fn relative_age(then: DateTime<Utc>, now: DateTime<Utc>) -> String {
     format!("{}mo", age.num_days() / 30)
 }
 
+/// The STATUS column's text: who a review waits on while one is pending, and why the PR
+/// is in its group otherwise.
+pub fn status_text(entry: &Entry) -> String {
+    let reviewers = &entry.pr.requested_reviewers;
+    match entry.reason {
+        Reason::ReviewPending if !reviewers.is_empty() => reviewer_names(reviewers),
+        Reason::ReReviewPending if !reviewers.is_empty() => {
+            format!("re-review: {}", reviewer_names(reviewers))
+        }
+        reason => reason.label().to_string(),
+    }
+}
+
+/// "mira", "mira, jonas" or "mira +2": two names at most, so the column stays narrow.
+fn reviewer_names(reviewers: &[String]) -> String {
+    match reviewers {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, second] => format!("{first}, {second}"),
+        [first, others @ ..] => format!("{first} +{}", others.len()),
+    }
+}
+
 /// Truncates to `width` display columns, ending with an ellipsis when cut.
 pub fn truncate(text: &str, width: usize) -> String {
     if text.width() <= width {
@@ -68,7 +91,7 @@ pub fn truncate(text: &str, width: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::now;
+    use crate::test_support::{now, pr};
     use chrono::Duration;
 
     mod ci {
@@ -240,6 +263,69 @@ mod tests {
     }
 
     // Tested directly: grapheme edge cases are unreadable through a rendered screen.
+    mod status {
+        use super::*;
+
+        fn status_of(reason: Reason, reviewers: &[&str]) -> String {
+            let pr = pr("a").awaiting_review_from(reviewers);
+            status_text(&Entry { pr, reason })
+        }
+
+        #[test]
+        fn it_names_the_reviewer_a_review_waits_on() {
+            // When
+            let status = status_of(Reason::ReviewPending, &["mira"]);
+
+            // Then
+            assert_eq!(status, "mira");
+        }
+
+        #[test]
+        fn it_names_two_reviewers() {
+            // When
+            let status = status_of(Reason::ReviewPending, &["mira", "jonas"]);
+
+            // Then
+            assert_eq!(status, "mira, jonas");
+        }
+
+        #[test]
+        fn it_counts_the_rest_beyond_two_reviewers() {
+            // When
+            let status = status_of(Reason::ReviewPending, &["mira", "jonas", "anika"]);
+
+            // Then
+            assert_eq!(status, "mira +2");
+        }
+
+        #[test]
+        fn it_marks_a_re_review_before_the_names() {
+            // When
+            let status = status_of(Reason::ReReviewPending, &["anika"]);
+
+            // Then
+            assert_eq!(status, "re-review: anika");
+        }
+
+        #[test]
+        fn it_shows_the_reason_for_anything_but_a_review() {
+            // When
+            let status = status_of(Reason::CiRunning, &["mira"]);
+
+            // Then
+            assert_eq!(status, "CI running");
+        }
+
+        #[test]
+        fn it_shows_the_reason_when_no_reviewer_is_known() {
+            // When
+            let status = status_of(Reason::ReviewPending, &[]);
+
+            // Then
+            assert_eq!(status, "in review");
+        }
+    }
+
     mod truncation {
         use super::*;
 

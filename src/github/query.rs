@@ -80,7 +80,16 @@ fragment PrFields on PullRequest {
       }
     }
   }
-  reviewRequests(first: 1) { totalCount }
+  reviewRequests(first: 20) {
+    nodes {
+      requestedReviewer {
+        ... on User { login }
+        ... on Bot { login }
+        ... on Mannequin { login }
+        ... on Team { slug }
+      }
+    }
+  }
   latestReviews(first: 20) {
     nodes { state author { login } }
   }

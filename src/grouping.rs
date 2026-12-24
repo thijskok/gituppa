@@ -67,7 +67,7 @@ fn classify_mine(pr: &Pr) -> (Group, Reason) {
     let approved = pr.review_decision == ReviewDecision::Approved;
     let changes_requested = pr.review_decision == ReviewDecision::ChangesRequested;
     let ci_ok = matches!(pr.ci, Ci::Success | Ci::None);
-    let review_pending = pr.pending_review_requests > 0;
+    let review_pending = !pr.requested_reviewers.is_empty();
 
     if pr.is_draft {
         return (Group::Build, Reason::Draft);

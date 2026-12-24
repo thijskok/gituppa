@@ -114,7 +114,7 @@ Pull requests are grouped by what you do next. Each one appears once, and the ST
 | IN PROGRESS | draft, no reviewer yet, commented |
 | WAITING ON OTHERS | CI running, in review, in re-review, merge check, you reviewed |
 
-"Your PR" means you opened it or it is assigned to you. Empty groups are hidden.
+"Your PR" means you opened it or it is assigned to you. Empty groups are hidden. While a review is pending, STATUS names who it waits on instead, such as `mira, jonas` or `re-review: anika`.
 
 The CI column shows `✓` for passing, `✗` for failing and `·` for no checks. While CI runs, it shows how many checks have finished, such as `4/7`, or `⟳` when GitHub gives no count. Colors come from your terminal theme.
 

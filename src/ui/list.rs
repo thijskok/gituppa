@@ -6,7 +6,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem};
 use unicode_width::UnicodeWidthStr;
 
-use super::format::{ci_text, relative_age, truncate};
+use super::format::{ci_text, relative_age, status_text, truncate};
 use super::theme;
 use crate::app::{App, Row};
 use crate::model::{Entry, Group};
@@ -20,6 +20,7 @@ const MIN_REPO_WIDTH: usize = 12;
 const MIN_STATUS_WIDTH: usize = 8;
 const MAX_REPO_WIDTH: usize = 24;
 const MAX_AUTHOR_WIDTH: usize = 14;
+const MAX_STATUS_WIDTH: usize = 20;
 const AGE_WIDTH: usize = 4;
 const REPO_LABEL: &str = "REPO";
 const PR_LABEL: &str = "PR";
@@ -101,7 +102,7 @@ fn pr_item(
             format!("{:>3}", relative_age(pr.updated_at, now)),
             Style::new(),
         ),
-        (entry.reason.label().to_string(), theme::group_text(group)),
+        (status_text(entry), theme::group_text(group)),
     ]);
     let item = ListItem::new(line);
     if pr.is_draft {
@@ -172,12 +173,13 @@ impl Columns {
         let mut author = AUTHOR_LABEL.width();
         let mut ci = CI_LABEL.width();
         let mut status = STATUS_LABEL.width();
-        for Entry { pr, reason } in entries {
+        for entry in entries {
+            let pr = &entry.pr;
             repo = repo.max(pr.repo.width());
             number = number.max(format!("#{}", pr.number).width());
             author = author.max(pr.author.width());
             ci = ci.max(ci_text(pr.ci, pr.checks).width());
-            status = status.max(reason.label().width());
+            status = status.max(status_text(entry).width());
         }
         Columns {
             repo: repo.min(MAX_REPO_WIDTH),
@@ -186,7 +188,7 @@ impl Columns {
             author: Some(author.min(MAX_AUTHOR_WIDTH)),
             ci,
             age: Some(AGE_WIDTH),
-            status,
+            status: status.min(MAX_STATUS_WIDTH),
             gap: GAP,
         }
     }
@@ -606,7 +608,7 @@ mod tests {
             // Then
             for row in rows {
                 assert!(row.contains('✓'), "{row}");
-                assert!(row.contains("in re-r"), "{row}");
+                assert!(row.contains("re-revi"), "{row}");
             }
         }
 
@@ -691,10 +693,23 @@ mod tests {
             // Then
             assert!(columns.title >= MIN_TITLE_WIDTH, "title {}", columns.title);
             assert!(
-                columns.status >= "in re-review".len(),
+                columns.status >= "re-review: mira".len(),
                 "status {}",
                 columns.status
             );
+        }
+
+        #[test]
+        fn it_caps_the_reason_so_long_reviewer_names_leave_room() {
+            // Given
+            let waiting = pr("a").awaiting_review_from(&["platform-reliability-reviewers"]);
+            let entries = section(Group::Waiting, vec![waiting]).entries;
+
+            // When
+            let columns = Columns::for_entries(entries.iter(), 140);
+
+            // Then
+            assert_eq!(columns.status, MAX_STATUS_WIDTH);
         }
 
         #[test]

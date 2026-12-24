@@ -46,7 +46,7 @@ pub fn pr(url: &str) -> Pr {
         ci: Ci::Success,
         checks: None,
         review_decision: ReviewDecision::None,
-        pending_review_requests: 0,
+        requested_reviewers: vec![],
         review_count: 0,
         mergeable: Mergeable::Unknown,
         head_committed_at: None,
@@ -93,9 +93,16 @@ impl Pr {
         self
     }
 
-    /// A review request is still open.
-    pub fn awaiting_review(mut self) -> Self {
-        self.pending_review_requests = 1;
+    /// A review request to mira is still open.
+    pub fn awaiting_review(self) -> Self {
+        self.awaiting_review_from(&["mira"])
+    }
+
+    pub fn awaiting_review_from(mut self, reviewers: &[&str]) -> Self {
+        self.requested_reviewers = reviewers
+            .iter()
+            .map(|reviewer| reviewer.to_string())
+            .collect();
         self
     }
 

@@ -92,8 +92,8 @@ pub struct Pr {
     pub checks: Option<Checks>,
     /// GitHub's decision, or derived from the latest reviews when GitHub gives none.
     pub review_decision: ReviewDecision,
-    /// Reviewers and teams asked to review who haven't yet.
-    pub pending_review_requests: u32,
+    /// Reviewers asked to review who haven't yet: logins, and team names without their org.
+    pub requested_reviewers: Vec<String>,
     /// Number of reviewers whose latest review counts.
     pub review_count: u32,
     pub mergeable: Mergeable,

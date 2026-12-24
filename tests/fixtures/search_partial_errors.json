@@ -37,7 +37,18 @@
             "nodes": []
           },
           "reviewRequests": {
-            "totalCount": 2
+            "nodes": [
+              {
+                "requestedReviewer": {
+                  "login": "mira"
+                }
+              },
+              {
+                "requestedReviewer": {
+                  "slug": "backend"
+                }
+              }
+            ]
           },
           "latestReviews": {
             "totalCount": 0,
@@ -86,7 +97,18 @@
             "nodes": []
           },
           "reviewRequests": {
-            "totalCount": 2
+            "nodes": [
+              {
+                "requestedReviewer": {
+                  "login": "mira"
+                }
+              },
+              {
+                "requestedReviewer": {
+                  "slug": "backend"
+                }
+              }
+            ]
           },
           "latestReviews": {
             "totalCount": 0,
@@ -135,7 +157,7 @@
             "nodes": []
           },
           "reviewRequests": {
-            "totalCount": 0
+            "nodes": []
           },
           "latestReviews": {
             "totalCount": 0,
@@ -175,7 +197,7 @@
             "nodes": []
           },
           "reviewRequests": {
-            "totalCount": 0
+            "nodes": []
           },
           "latestReviews": {
             "totalCount": 3,
@@ -251,7 +273,7 @@
             ]
           },
           "reviewRequests": {
-            "totalCount": 0
+            "nodes": []
           },
           "latestReviews": {
             "totalCount": 2,

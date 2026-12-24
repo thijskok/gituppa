@@ -177,7 +177,7 @@ fn pull_requests(now: DateTime<Utc>) -> Vec<Pr> {
         ),
         // WAITING
         Pr {
-            pending_review_requests: 2,
+            requested_reviewers: vec!["mira".into(), "jonas".into()],
             ..pr(
                 "acme/billing-api",
                 851,
@@ -189,7 +189,7 @@ fn pull_requests(now: DateTime<Utc>) -> Vec<Pr> {
         Pr {
             ci: Ci::Pending,
             checks: Some(Checks { done: 4, total: 7 }),
-            pending_review_requests: 1,
+            requested_reviewers: vec!["anika".into()],
             ..pr(
                 "orbit/api",
                 412,
@@ -201,7 +201,7 @@ fn pull_requests(now: DateTime<Utc>) -> Vec<Pr> {
         Pr {
             sources: vec![Source::Assigned],
             review_decision: ReviewDecision::ChangesRequested,
-            pending_review_requests: 1,
+            requested_reviewers: vec!["anika".into()],
             review_count: 1,
             ..pr(
                 "acme/checkout",
@@ -244,7 +244,7 @@ fn pr(repo: &str, number: u64, title: &str, author: &str, updated_at: DateTime<U
         ci: Ci::Success,
         checks: None,
         review_decision: ReviewDecision::None,
-        pending_review_requests: 0,
+        requested_reviewers: vec![],
         review_count: 0,
         mergeable: Mergeable::Mergeable,
         head_committed_at: Some(updated_at),
