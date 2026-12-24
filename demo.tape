@@ -1,6 +1,7 @@
 # Records the demo GIF for the README and the website, from demo mode: vhs demo.tape
 
 Output demo.gif
+Output docs/demo.gif
 Output docs/demo.mp4
 
 Set Shell zsh
