@@ -1,6 +1,7 @@
-# Records demo.gif from demo mode: vhs demo.tape
+# Records the demo GIF for the README and the website, from demo mode: vhs demo.tape
 
 Output demo.gif
+Output docs/demo.mp4
 
 Set Shell zsh
 Set FontSize 16
@@ -10,12 +11,15 @@ Set Padding 16
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 60ms
 
+# Start on the loaded list, so the first frame (and the website's poster) shows it.
 Hide
 Type "export PATH=$PWD/target/release:$PATH; clear" Enter
+Type "gituppa --demo" Enter
+Sleep 3s
 Show
 
-Type "gituppa --demo" Sleep 400ms Enter
-Sleep 3s
+Sleep 1s
+Screenshot docs/demo.png
 
 Down@400ms 4
 Sleep 1s

@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitUppa: your pull requests, sorted by what to do next</title>
+<meta name="description" content="A fast terminal client for GitHub. It shows the open pull requests that involve you, grouped by what to do next, with their CI and review status.">
+<meta property="og:title" content="GitUppa">
+<meta property="og:description" content="Your open pull requests, sorted by what to do next. A fast terminal client for GitHub.">
+<meta property="og:image" content="https://gituppa.thijskok.nl/demo.png">
+<meta property="og:url" content="https://gituppa.thijskok.nl/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1e1e2e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231e1e2e'/%3E%3Ctext x='50' y='72' font-size='70' text-anchor='middle' fill='%23f5c2e7'%3E%E2%9C%BB%3C/text%3E%3C/svg%3E">
+<link rel="preload" href="fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  @font-face {
+    font-family: "Martian Mono";
+    src: url("fonts/martian-mono.woff2") format("woff2-variations");
+    font-weight: 100 800;
+    font-stretch: 75% 112.5%;
+    font-display: swap;
+  }
+
+  :root {
+    --base: #1e1e2e;
+    --mantle: #181825;
+    --surface: #313244;
+    --text: #cdd6f4;
+    --subtext: #a6adc8;
+    --overlay: #7f849c;
+    --merge: #a6e3a1;
+    --review: #f9e2af;
+    --fix: #f38ba8;
+    --build: #89b4fa;
+    --waiting: #f5c2e7;
+    --repo: #94e2d5;
+
+    --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --measure: 68ch;
+  }
+
+  * { box-sizing: border-box; }
+
+  html {
+    background: var(--base);
+    color: var(--text);
+    font: 1.0625rem/1.6 var(--sans);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    padding: 0 clamp(1.25rem, 4vw, 3rem);
+  }
+
+  .page {
+    max-width: 75rem;
+    margin: 0 auto;
+  }
+
+  a {
+    color: var(--repo);
+    text-underline-offset: 0.2em;
+  }
+
+  a:hover { color: var(--text); }
+
+  :focus-visible {
+    outline: 2px solid var(--waiting);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+
+  code, kbd {
+    font-family: var(--mono);
+    font-size: 0.86em;
+  }
+
+  p { max-width: var(--measure); }
+
+  /* Top bar */
+
+  .topbar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    padding: 1.5rem 0;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    color: var(--overlay);
+  }
+
+  .topbar nav {
+    display: flex;
+    gap: 1.5rem;
+  }
+
+  .topbar a {
+    color: var(--subtext);
+    text-decoration: none;
+  }
+
+  .topbar a:hover { color: var(--text); }
+
+  /* Hero */
+
+  .hero {
+    padding: clamp(2.5rem, 8vw, 6rem) 0 2.5rem;
+  }
+
+  .wordmark {
+    margin: 0;
+    font-family: var(--mono);
+    font-weight: 800;
+    font-stretch: 112.5%;
+    font-size: clamp(3.25rem, 11vw, 8.5rem);
+    line-height: 0.95;
+    letter-spacing: -0.04em;
+  }
+
+  .tagline {
+    margin: 1.25rem 0 0;
+    font-family: var(--mono);
+    font-weight: 400;
+    font-stretch: 87.5%;
+    font-size: clamp(1.15rem, 2.4vw, 1.6rem);
+    line-height: 1.35;
+    color: var(--text);
+  }
+
+  .intro {
+    margin: 1.25rem 0 0;
+    color: var(--subtext);
+  }
+
+  .install {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 1.5rem;
+    margin-top: 2rem;
+  }
+
+  .command {
+    display: inline-flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.7rem 0.7rem 0.7rem 1.1rem;
+    border: 1px solid var(--surface);
+    border-radius: 10px;
+    background: var(--mantle);
+    font-family: var(--mono);
+    font-size: 0.95rem;
+  }
+
+  .command .prompt { color: var(--overlay); user-select: none; }
+
+  .command button {
+    font: inherit;
+    font-size: 0.8rem;
+    color: var(--subtext);
+    background: var(--surface);
+    border: 0;
+    border-radius: 6px;
+    padding: 0.35rem 0.7rem;
+    cursor: pointer;
+  }
+
+  .command button:hover { color: var(--text); }
+
+  .install .demo-hint {
+    margin: 0;
+    color: var(--subtext);
+    font-size: 0.95rem;
+  }
+
+  /* Screen */
+
+  .screen {
+    margin: 0;
+  }
+
+  .screen video {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 14px;
+    background: var(--base);
+  }
+
+  .screen figcaption {
+    margin-top: 0.75rem;
+    font-size: 0.9rem;
+    color: var(--overlay);
+  }
+
+  /* Sections */
+
+  section {
+    padding: clamp(3.5rem, 8vw, 6rem) 0 0;
+  }
+
+  h2 {
+    margin: 0 0 0.75rem;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-stretch: 100%;
+    font-size: clamp(1.4rem, 3vw, 2rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  .lead {
+    margin: 0 0 2.5rem;
+    color: var(--subtext);
+  }
+
+  /* The groups, drawn the way GitUppa draws them */
+
+  .groups {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 2.25rem;
+  }
+
+  .group {
+    color: var(--accent);
+  }
+
+  .group-title {
+    margin: 0;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--accent);
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: clamp(1rem, 2vw, 1.25rem);
+    letter-spacing: 0.01em;
+  }
+
+  .group-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.5rem 3rem;
+    padding-top: 0.75rem;
+  }
+
+  .group-body p {
+    margin: 0;
+    color: var(--text);
+  }
+
+  .group-body .reasons {
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    color: var(--accent);
+  }
+
+  .merge   { --accent: var(--merge); }
+  .review  { --accent: var(--review); }
+  .fix     { --accent: var(--fix); }
+  .build   { --accent: var(--build); }
+  .waiting { --accent: var(--waiting); }
+
+  /* Keys, framed like the help popup */
+
+  .help {
+    position: relative;
+    max-width: 46rem;
+    margin-top: 2.5rem;
+    padding: 1.75rem clamp(1rem, 3vw, 2rem) 1.25rem;
+    border: 1px solid var(--overlay);
+    border-radius: 14px;
+  }
+
+  .help-title {
+    position: absolute;
+    top: -0.75em;
+    left: 1.25rem;
+    margin: 0;
+    padding: 0 0.5rem;
+    background: var(--base);
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+
+  .keys {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.55rem 2rem;
+    margin: 0;
+  }
+
+  .keys dt {
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    color: var(--repo);
+    white-space: nowrap;
+  }
+
+  .keys dd {
+    margin: 0;
+  }
+
+  .keys .detail {
+    color: var(--subtext);
+  }
+
+  /* Login */
+
+  .sources {
+    margin: 0 0 1.5rem;
+    padding-left: 1.4rem;
+    max-width: var(--measure);
+  }
+
+  .sources li { padding-left: 0.4rem; }
+  .sources li + li { margin-top: 0.4rem; }
+  .sources li::marker { font-family: var(--mono); color: var(--overlay); }
+
+  /* Footer */
+
+  footer {
+    margin-top: clamp(4rem, 10vw, 7rem);
+    padding: 2rem 0 3rem;
+    border-top: 1px solid var(--surface);
+    color: var(--overlay);
+    font-size: 0.9rem;
+  }
+
+  footer p { margin: 0.35rem 0; }
+
+  footer a { color: var(--subtext); }
+
+  @media (max-width: 720px) {
+    .group-body { grid-template-columns: 1fr; }
+    .keys { grid-template-columns: 1fr; gap: 0.15rem; }
+    .keys dd { margin-bottom: 0.75rem; }
+    .command { width: 100%; justify-content: space-between; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="topbar">
+    <nav>
+      <a href="https://github.com/thijskok/gituppa">GitHub</a>
+      <a href="https://crates.io/crates/gituppa">crates.io</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="name">
+      <h1 class="wordmark" id="name">GitUppa</h1>
+      <p class="tagline">Your open pull requests, sorted by what to do next.</p>
+      <p class="intro">A fast terminal client for GitHub. It finds the pull requests that involve you, across every org you belong to, and shows whose move it is, with CI and review status at a glance.</p>
+
+      <div class="install">
+        <div class="command">
+          <code><span class="prompt">$ </span><span id="install-command">cargo install gituppa</span></code>
+          <button type="button" id="copy" aria-describedby="install-command">Copy</button>
+        </div>
+        <p class="demo-hint">Just looking? Run <code>gituppa --demo</code>, no login needed.</p>
+      </div>
+    </section>
+
+    <figure class="screen">
+      <video id="demo" src="demo.mp4" poster="demo.png" width="1200" height="820" muted loop playsinline preload="metadata"
+             aria-label="GitUppa in demo mode: pull requests grouped under Ready to merge, Awaiting your review, Needs fixing, In progress and Waiting on others, with repo, title, author, CI, age and status columns."></video>
+      <figcaption>Demo mode, with made-up pull requests.</figcaption>
+    </figure>
+
+    <section aria-labelledby="groups">
+      <h2 id="groups">Sorted by whose move it is</h2>
+      <p class="lead">Every pull request lands in exactly one group, and its status says why. Empty groups stay hidden, so a quiet day looks quiet.</p>
+
+      <ol class="groups">
+        <li class="group merge">
+          <h3 class="group-title">READY TO MERGE</h3>
+          <div class="group-body">
+            <p>Your pull request is approved, its checks pass and it merges cleanly.</p>
+            <p class="reasons">ready</p>
+          </div>
+        </li>
+        <li class="group review">
+          <h3 class="group-title">AWAITING YOUR REVIEW</h3>
+          <div class="group-body">
+            <p>Someone asked for your review, or pushed new commits after you reviewed.</p>
+            <p class="reasons">first review, new commits</p>
+          </div>
+        </li>
+        <li class="group fix">
+          <h3 class="group-title">NEEDS FIXING</h3>
+          <div class="group-body">
+            <p>Your pull request is blocked on you: checks fail, changes were requested, or it conflicts.</p>
+            <p class="reasons">CI failing, changes requested, conflicts</p>
+          </div>
+        </li>
+        <li class="group build">
+          <h3 class="group-title">IN PROGRESS</h3>
+          <div class="group-body">
+            <p>Your own work that isn't up for review yet: a draft, no reviewer asked, or only comments so far.</p>
+            <p class="reasons">draft, no reviewer yet, commented</p>
+          </div>
+        </li>
+        <li class="group waiting">
+          <h3 class="group-title">WAITING ON OTHERS</h3>
+          <div class="group-body">
+            <p>Nothing to do until someone else moves: CI is running, a reviewer is looking, or you already reviewed.</p>
+            <p class="reasons">CI running, in review, in re-review, merge check, you reviewed</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="keys">
+      <h2 id="keys">A few keys</h2>
+      <p class="lead">Enter takes you to the page with the next step on it, not just the pull request.</p>
+
+      <div class="help">
+        <h3 class="help-title">GitUppa help</h3>
+        <dl class="keys">
+          <dt><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>k</kbd> <kbd>j</kbd></dt>
+          <dd>Move</dd>
+          <dt><kbd>Enter</kbd></dt>
+          <dd>Open in your browser <span class="detail">(the changed files for a review, the checks when CI fails)</span></dd>
+          <dt><kbd>y</kbd></dt>
+          <dd>Copy the link <span class="detail">(also over SSH, where the terminal supports it)</span></dd>
+          <dt><kbd>r</kbd></dt>
+          <dd>Refresh now <span class="detail">(it also refreshes every 2 minutes)</span></dd>
+          <dt><kbd>t</kbd></dt>
+          <dd>Include review requests sent to your teams</dd>
+          <dt><kbd>v</kbd></dt>
+          <dd>Switch to the compact layout</dd>
+          <dt><kbd>?</kbd></dt>
+          <dd>Help</dd>
+          <dt><kbd>q</kbd></dt>
+          <dd>Quit</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section aria-labelledby="login">
+      <h2 id="login">Logging in</h2>
+      <p class="lead">GitUppa uses the first token it finds:</p>
+      <ol class="sources">
+        <li><code>GITHUB_TOKEN</code> or <code>GH_TOKEN</code>, when set.</li>
+        <li>Your <a href="https://cli.github.com">GitHub CLI</a> login, through <code>gh auth token</code>.</li>
+      </ol>
+      <p>If you already use <code>gh</code>, there is nothing to set up. GitHub Enterprise works through <code>GH_HOST</code>, as with <code>gh</code>. The <a href="https://github.com/thijskok/gituppa#readme">README</a> covers tokens, configuration and troubleshooting.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>GitUppa is open source under the MIT license, made by <a href="https://thijskok.nl">Thijs Kok</a>. Inspired by <a href="https://github.com/cesarferreira/needle">Needle</a>, and built with <a href="https://claude.ai">Claude</a>.</p>
+  </footer>
+
+</div>
+<script>
+  // Play the demo only for people who haven't asked for less motion; the poster shows the list either way.
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const demo = document.getElementById("demo");
+    demo.autoplay = true;
+    demo.play().catch(() => { demo.controls = true; });
+  }
+
+  const button = document.getElementById("copy");
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById("install-command").textContent);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Select and copy";
+    }
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  });
+</script>
+</body>
+</html>
