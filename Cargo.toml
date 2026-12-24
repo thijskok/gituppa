@@ -31,3 +31,8 @@ signal-hook = "0.4.6"
 
 [lints.clippy]
 min_ident_chars = "warn"
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
