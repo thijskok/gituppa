@@ -25,8 +25,7 @@ pub struct TerminalStatus {
     notify: bool,
     title: Option<String>,
     status: Option<RexStatus>,
-    /// What needed you at the last update; None before the first snapshot, so what is
-    /// already there at startup notifies nothing.
+    /// None before the first snapshot, so what is already there at startup notifies nothing.
     baseline: Option<Baseline>,
 }
 
@@ -52,7 +51,7 @@ impl TerminalStatus {
     /// and a notification when a PR newly needs you.
     pub fn update(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
         self.update_title(app, writer)?;
-        self.notify_new(app, writer)?;
+        self.notify_new_prs(app, writer)?;
         if self.in_rex {
             self.update_rex_status(app, writer)?;
         }
@@ -70,12 +69,12 @@ impl TerminalStatus {
     }
 
     /// Notifies the PRs that need you and weren't in the baseline, in one notification.
-    fn notify_new(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
+    fn notify_new_prs(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
         let Some(snapshot) = app.snapshot.as_ref() else {
             self.baseline = None;
             return Ok(());
         };
-        let entries = entries_needing_you(snapshot);
+        let entries = needs_you_entries(snapshot);
         let new: Vec<(Group, &Entry)> = match &self.baseline {
             Some(baseline) if baseline.shows_the_same_prs_as(snapshot) => entries
                 .iter()
@@ -129,6 +128,38 @@ fn title_text(snapshot: Option<&Snapshot>) -> String {
     format!("{APP_NAME} · {summary}")
 }
 
+/// "2 review · 2 fix", or None when neither group has items.
+fn needs_you_summary(snapshot: &Snapshot) -> Option<String> {
+    let size = |group: Group| {
+        snapshot
+            .sections
+            .iter()
+            .find(|section| section.group == group)
+            .map_or(0, |section| section.entries.len())
+    };
+    let parts: Vec<String> = NEEDS_YOU
+        .into_iter()
+        .filter(|(group, _)| size(*group) > 0)
+        .map(|(group, word)| format!("{} {word}", size(group)))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// The escape code that sets the terminal title.
+fn osc_title(text: &str) -> String {
+    format!("\x1b]0;{}\x07", without_control_characters(text))
+}
+
+/// The PRs in the groups that need you, with their group.
+fn needs_you_entries(snapshot: &Snapshot) -> Vec<(Group, &Entry)> {
+    snapshot
+        .sections
+        .iter()
+        .filter(|section| NEEDS_YOU.iter().any(|(group, _)| *group == section.group))
+        .flat_map(|section| section.entries.iter().map(|entry| (section.group, entry)))
+        .collect()
+}
+
 /// The PRs that needed you at the last update, to tell which ones are new.
 struct Baseline {
     login: String,
@@ -160,33 +191,6 @@ impl Baseline {
     }
 }
 
-/// "2 review · 2 fix", or None when neither group has items.
-fn needs_you_summary(snapshot: &Snapshot) -> Option<String> {
-    let size = |group: Group| {
-        snapshot
-            .sections
-            .iter()
-            .find(|section| section.group == group)
-            .map_or(0, |section| section.entries.len())
-    };
-    let parts: Vec<String> = NEEDS_YOU
-        .into_iter()
-        .filter(|(group, _)| size(*group) > 0)
-        .map(|(group, label)| format!("{} {label}", size(group)))
-        .collect();
-    (!parts.is_empty()).then(|| parts.join(" · "))
-}
-
-/// The PRs in the groups that need you, with their group.
-fn entries_needing_you(snapshot: &Snapshot) -> Vec<(Group, &Entry)> {
-    snapshot
-        .sections
-        .iter()
-        .filter(|section| NEEDS_YOU.iter().any(|(group, _)| *group == section.group))
-        .flat_map(|section| section.entries.iter().map(|entry| (section.group, entry)))
-        .collect()
-}
-
 /// "GitUppa: review acme/web#812 Add rate limits" for one PR, the fix reason in brackets,
 /// or "GitUppa: 2 to review, 1 to fix" for more.
 ///
@@ -201,7 +205,7 @@ fn notification_text(new: &[(Group, &Entry)]) -> String {
         };
         return format!(
             "{APP_NAME}: {} {}#{} {}{reason}",
-            word_for(*group),
+            needs_you_word(*group),
             pr.repo,
             pr.number,
             pr.title
@@ -222,29 +226,16 @@ fn notification_text(new: &[(Group, &Entry)]) -> String {
     format!("{APP_NAME}: {}", parts.join(", "))
 }
 
-fn word_for(group: Group) -> &'static str {
+fn needs_you_word(group: Group) -> &'static str {
     NEEDS_YOU
         .iter()
         .find(|(needs_you, _)| *needs_you == group)
         .map_or("", |(_, word)| word)
 }
 
-/// The escape code that sets the terminal title.
-fn osc_title(text: &str) -> String {
-    format!("\x1b]0;{}\x07", without_control_characters(text))
-}
-
-/// The escape code for a desktop notification, which terminals show while you are in
-/// another app.
+/// The escape code for a desktop notification.
 fn osc_notification(text: &str) -> String {
     format!("\x1b]9;{}\x07", without_control_characters(text))
-}
-
-/// Control characters could end an escape code early.
-fn without_control_characters(text: &str) -> String {
-    text.chars()
-        .filter(|character| !character.is_control())
-        .collect()
 }
 
 /// What needs the user, not what GitUppa is doing, so a refresh leaves it unchanged.
@@ -258,10 +249,8 @@ fn rex_status(app: &App) -> RexStatus {
     if let Some(error) = &app.error {
         return status(RexState::Error, error.lines().next().unwrap_or_default());
     }
-    match app.snapshot.as_ref().and_then(needs_you_summary) {
-        Some(summary) => status(RexState::Idle, &summary),
-        None => status(RexState::Idle, "All clear"),
-    }
+    let summary = app.snapshot.as_ref().and_then(needs_you_summary);
+    status(RexState::Idle, summary.as_deref().unwrap_or("All clear"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,6 +288,13 @@ fn osc_rex_status(status: &RexStatus) -> String {
     )
 }
 
+/// Control characters could end an escape code early.
+fn without_control_characters(text: &str) -> String {
+    text.chars()
+        .filter(|character| !character.is_control())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +330,16 @@ mod tests {
             .map(str::to_string)
     }
 
+    /// The text of the last desktop notification in what was written.
+    fn notification_in(output: &str) -> Option<String> {
+        output
+            .split("\x1b]9;")
+            .skip(1)
+            .last()
+            .and_then(|rest| rest.split('\x07').next())
+            .map(str::to_string)
+    }
+
     /// The last Rex status in what was written, as (state, decoded message).
     fn rex_status_in(output: &str) -> Option<(String, String)> {
         let report = output.split("\x1b]7501;").skip(1).last()?;
@@ -347,16 +353,6 @@ mod tests {
         };
         let message = String::from_utf8(BASE64.decode(field("msg")).unwrap()).unwrap();
         Some((field("state"), message))
-    }
-
-    /// The text of the last desktop notification in what was written.
-    fn notification_in(output: &str) -> Option<String> {
-        output
-            .split("\x1b]9;")
-            .skip(1)
-            .last()
-            .and_then(|rest| rest.split('\x07').next())
-            .map(str::to_string)
     }
 
     fn updated(status: &mut TerminalStatus, app: &App) -> String {
@@ -415,84 +411,6 @@ mod tests {
 
             // Then
             assert_eq!(title_in(&output).as_deref(), Some("GitUppa"));
-        }
-    }
-
-    mod rex_status {
-        use super::*;
-
-        #[test]
-        fn it_reports_idle_with_the_counts_when_something_needs_you() {
-            // Given
-            let mut status = TerminalStatus::new(true, true);
-
-            // When
-            let output = updated(&mut status, &app_needing(2, 1));
-
-            // Then
-            assert_eq!(
-                rex_status_in(&output),
-                Some(("idle".into(), "2 review · 1 fix".into()))
-            );
-        }
-
-        #[test]
-        fn it_reports_idle_when_nothing_needs_you() {
-            // Given
-            let mut status = TerminalStatus::new(true, true);
-
-            // When
-            let output = updated(&mut status, &app_needing(0, 0));
-
-            // Then
-            assert_eq!(
-                rex_status_in(&output),
-                Some(("idle".into(), "All clear".into()))
-            );
-        }
-
-        #[test]
-        fn it_reports_an_error_with_its_first_line() {
-            // Given
-            let mut status = TerminalStatus::new(true, true);
-            let mut app = app_needing(2, 0);
-            app.apply_error("first line\nsecond line".into());
-
-            // When
-            let output = updated(&mut status, &app);
-
-            // Then
-            assert_eq!(
-                rex_status_in(&output),
-                Some(("error".into(), "first line".into()))
-            );
-        }
-
-        #[test]
-        fn it_keeps_the_status_during_a_refresh() {
-            // Given
-            let mut status = TerminalStatus::new(true, true);
-            let mut app = app_needing(2, 0);
-            updated(&mut status, &app);
-            app.start_refresh();
-
-            // When
-            let output = updated(&mut status, &app);
-
-            // Then
-            assert_eq!(output, "");
-        }
-
-        #[test]
-        fn it_does_not_report_a_status_outside_rex() {
-            // Given
-            let mut status = TerminalStatus::new(false, true);
-
-            // When
-            let output = updated(&mut status, &app_needing(2, 2));
-
-            // Then
-            assert_eq!(rex_status_in(&output), None);
         }
     }
 
@@ -708,6 +626,84 @@ mod tests {
         }
     }
 
+    mod rex_status {
+        use super::*;
+
+        #[test]
+        fn it_reports_idle_with_the_counts_when_something_needs_you() {
+            // Given
+            let mut status = TerminalStatus::new(true, true);
+
+            // When
+            let output = updated(&mut status, &app_needing(2, 1));
+
+            // Then
+            assert_eq!(
+                rex_status_in(&output),
+                Some(("idle".into(), "2 review · 1 fix".into()))
+            );
+        }
+
+        #[test]
+        fn it_reports_idle_when_nothing_needs_you() {
+            // Given
+            let mut status = TerminalStatus::new(true, true);
+
+            // When
+            let output = updated(&mut status, &app_needing(0, 0));
+
+            // Then
+            assert_eq!(
+                rex_status_in(&output),
+                Some(("idle".into(), "All clear".into()))
+            );
+        }
+
+        #[test]
+        fn it_reports_an_error_with_its_first_line() {
+            // Given
+            let mut status = TerminalStatus::new(true, true);
+            let mut app = app_needing(2, 0);
+            app.apply_error("first line\nsecond line".into());
+
+            // When
+            let output = updated(&mut status, &app);
+
+            // Then
+            assert_eq!(
+                rex_status_in(&output),
+                Some(("error".into(), "first line".into()))
+            );
+        }
+
+        #[test]
+        fn it_keeps_the_status_during_a_refresh() {
+            // Given
+            let mut status = TerminalStatus::new(true, true);
+            let mut app = app_needing(2, 0);
+            updated(&mut status, &app);
+            app.start_refresh();
+
+            // When
+            let output = updated(&mut status, &app);
+
+            // Then
+            assert_eq!(output, "");
+        }
+
+        #[test]
+        fn it_does_not_report_a_status_outside_rex() {
+            // Given
+            let mut status = TerminalStatus::new(false, true);
+
+            // When
+            let output = updated(&mut status, &app_needing(2, 2));
+
+            // Then
+            assert_eq!(rex_status_in(&output), None);
+        }
+    }
+
     mod changes {
         use super::*;
 
@@ -807,6 +803,29 @@ mod tests {
         use super::*;
 
         #[test]
+        fn it_strips_control_characters_from_a_title() {
+            // Given
+            let title = "a\x1bb\x07c";
+
+            // When
+            let encoded = osc_title(title);
+
+            // Then
+            assert_eq!(encoded, "\x1b]0;abc\x07");
+        }
+        #[test]
+        fn it_strips_control_characters_from_a_notification() {
+            // Given
+            let text = "a\x1bb\x07c";
+
+            // When
+            let encoded = osc_notification(text);
+
+            // Then
+            assert_eq!(encoded, "\x1b]9;abc\x07");
+        }
+
+        #[test]
         fn it_encodes_a_rex_status_with_base64_text_fields() {
             // Given
             let status = RexStatus {
@@ -822,30 +841,6 @@ mod tests {
                 encoded,
                 "\x1b]7501;state=idle:app=gituppa:title=R2l0VXBwYQ==:msg=MiByZXZpZXc=\x1b\\"
             );
-        }
-
-        #[test]
-        fn it_strips_control_characters_from_a_notification() {
-            // Given
-            let text = "a\x1bb\x07c";
-
-            // When
-            let encoded = osc_notification(text);
-
-            // Then
-            assert_eq!(encoded, "\x1b]9;abc\x07");
-        }
-
-        #[test]
-        fn it_strips_control_characters_from_a_title() {
-            // Given
-            let title = "a\x1bb\x07c";
-
-            // When
-            let encoded = osc_title(title);
-
-            // Then
-            assert_eq!(encoded, "\x1b]0;abc\x07");
         }
     }
 }
