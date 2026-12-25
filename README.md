@@ -162,7 +162,7 @@ notify = true
 
 GitUppa keeps the terminal title up to date, for example `GitUppa · 2 review · 2 fix` or `GitUppa · all clear`, so a tab shows what needs you while you work elsewhere. This works in any terminal that supports title changes, such as iTerm2, Terminal.app, kitty, WezTerm, Ghostty, Windows Terminal, Alacritty and tmux (with `set-titles on`). On exit the previous title comes back, or is cleared where the terminal can't restore it.
 
-When a pull request newly needs your review or a fix, GitUppa sends a desktop notification, such as `GitUppa: review acme/web#812 Add rate limits`. Rex, iTerm2, Ghostty, WezTerm and kitty show it, and Rex and Ghostty only while you are in another app. Set `notify = false` to turn it off.
+When a pull request newly needs your review or a fix, GitUppa sends a desktop notification, such as `Review web#812: Add rate limits` or `Review 2 PRs, fix 1 PR`. Rex, iTerm2, Ghostty, WezTerm and kitty show it, and Rex and Ghostty only while you are in another app. Set `notify = false` to turn it off.
 
 In Rex, GitUppa also shows what needs you as the pane's status.
 

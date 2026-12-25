@@ -18,6 +18,9 @@ const POP_TITLE: &str = "\x1b[23;0t";
 /// The groups that need you, with the word the title and notifications use for each.
 const NEEDS_YOU: [(Group, &str); 2] = [(Group::Review, "review"), (Group::Fix, "fix")];
 
+/// The longest notification that stays on one line in Rex.
+const NOTIFICATION_WIDTH: usize = 46;
+
 /// Remembers what was last written, so escape codes go out only when something changed.
 pub struct TerminalStatus {
     in_rex: bool,
@@ -191,25 +194,25 @@ impl Baseline {
     }
 }
 
-/// "GitUppa: review acme/web#812 Add rate limits" for one PR, the fix reason in brackets,
-/// or "GitUppa: 2 to review, 1 to fix" for more.
+/// "Review web#812: Add rate limits" or "Fix api#305: CI failing" for one PR, or
+/// "Review 2 PRs, fix 1 PR" for more.
 ///
-/// Starting with the name says where it comes from, and keeps the text from starting with
-/// a digit, which Windows Terminal reads as a command.
+/// Starting with what to do keeps the text from starting with a digit, which Windows
+/// Terminal reads as a command.
 fn notification_text(new: &[(Group, &Entry)]) -> String {
     if let [(group, entry)] = new {
         let pr = &entry.pr;
-        let reason = match group {
-            Group::Fix => format!(" ({})", entry.reason.label()),
-            _ => String::new(),
+        let repo_name = pr.repo.rsplit('/').next().unwrap_or(&pr.repo);
+        let detail = match group {
+            Group::Fix => capitalized(entry.reason.label()),
+            _ => pr.title.clone(),
         };
-        return format!(
-            "{APP_NAME}: {} {}#{} {}{reason}",
-            needs_you_word(*group),
-            pr.repo,
-            pr.number,
-            pr.title
+        let text = format!(
+            "{} {repo_name}#{}: {detail}",
+            capitalized(needs_you_word(*group)),
+            pr.number
         );
+        return cut_to_one_line(&text);
     }
     let parts: Vec<String> = NEEDS_YOU
         .into_iter()
@@ -221,9 +224,9 @@ fn notification_text(new: &[(Group, &Entry)]) -> String {
             (count, word)
         })
         .filter(|(count, _)| *count > 0)
-        .map(|(count, word)| format!("{count} to {word}"))
+        .map(|(count, word)| format!("{word} {count} {}", if count == 1 { "PR" } else { "PRs" }))
         .collect();
-    format!("{APP_NAME}: {}", parts.join(", "))
+    capitalized(&parts.join(", "))
 }
 
 fn needs_you_word(group: Group) -> &'static str {
@@ -231,6 +234,23 @@ fn needs_you_word(group: Group) -> &'static str {
         .iter()
         .find(|(needs_you, _)| *needs_you == group)
         .map_or("", |(_, word)| word)
+}
+
+fn capitalized(text: &str) -> String {
+    let mut characters = text.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().chain(characters).collect(),
+        None => String::new(),
+    }
+}
+
+/// Cuts the text with "…" where Rex would wrap a notification to a second line.
+fn cut_to_one_line(text: &str) -> String {
+    if text.chars().count() <= NOTIFICATION_WIDTH {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(NOTIFICATION_WIDTH - 1).collect();
+    format!("{}…", cut.trim_end())
 }
 
 /// The escape code for a desktop notification.
@@ -452,7 +472,7 @@ mod tests {
             // Then
             assert_eq!(
                 notification_in(&output).as_deref(),
-                Some("GitUppa: review acme/web#812 Add rate limits")
+                Some("Review web#812: Add rate limits")
             );
         }
 
@@ -468,7 +488,42 @@ mod tests {
             // Then
             assert_eq!(
                 notification_in(&output).as_deref(),
-                Some("GitUppa: fix acme/api#305 Fix login (CI failing)")
+                Some("Fix api#305: CI failing")
+            );
+        }
+
+        #[test]
+        fn it_starts_the_reason_with_a_capital() {
+            // Given
+            let mut status = seen_all_clear(true, true);
+            let to_fix = pr("u").changes_requested();
+
+            // When
+            let output = updated(&mut status, &app().showing(snapshot_of(vec![to_fix])));
+
+            // Then
+            assert_eq!(
+                notification_in(&output).as_deref(),
+                Some("Fix api#1: Changes requested")
+            );
+        }
+
+        #[test]
+        fn it_cuts_a_long_title_to_fit_one_line() {
+            // Given
+            let mut status = seen_all_clear(true, true);
+            let to_review = pr("u")
+                .numbered(977)
+                .titled("Migrate the billing service to the new payments API")
+                .review_requested();
+
+            // When
+            let output = updated(&mut status, &app().showing(snapshot_of(vec![to_review])));
+
+            // Then
+            assert_eq!(
+                notification_in(&output).as_deref(),
+                Some("Review api#977: Migrate the billing service t…")
             );
         }
 
@@ -483,7 +538,7 @@ mod tests {
             // Then
             assert_eq!(
                 notification_in(&output).as_deref(),
-                Some("GitUppa: 2 to review, 1 to fix")
+                Some("Review 2 PRs, fix 1 PR")
             );
         }
 
@@ -496,10 +551,7 @@ mod tests {
             let output = updated(&mut status, &app_needing(2, 0));
 
             // Then
-            assert_eq!(
-                notification_in(&output).as_deref(),
-                Some("GitUppa: 2 to review")
-            );
+            assert_eq!(notification_in(&output).as_deref(), Some("Review 2 PRs"));
         }
 
         #[test]
@@ -517,7 +569,7 @@ mod tests {
             // Then
             assert_eq!(
                 notification_in(&output).as_deref(),
-                Some("GitUppa: fix acme/api#7 Add docs (CI failing)")
+                Some("Fix api#7: CI failing")
             );
         }
 
@@ -550,7 +602,7 @@ mod tests {
             // Then
             assert_eq!(
                 notification_in(&output).as_deref(),
-                Some("GitUppa: fix acme/api#1 Add cache (CI failing)")
+                Some("Fix api#1: CI failing")
             );
         }
 
