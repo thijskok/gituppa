@@ -23,7 +23,7 @@ const TEMPLATE: &str = r#"# GitUppa configuration. Remove the # in front of a li
 # (toggle with v).
 # compact = false
 
-# In Rex, let the pane alert you when something needs you.
+# Notify you when a pull request newly needs you, in terminals that support it.
 # notify = true
 "#;
 
@@ -36,7 +36,7 @@ pub struct Config {
     pub team_requests: bool,
     /// Seconds between automatic refreshes. The name is the config file's key.
     pub refresh_secs: u64,
-    /// Whether Rex may alert when something needs you.
+    /// Whether to send a desktop notification when a PR newly needs you.
     pub notify: bool,
     pub compact: bool,
 }

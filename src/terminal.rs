@@ -1,6 +1,7 @@
-//! What GitUppa shows outside its own window: the terminal title (every terminal) and,
-//! inside Rex, a program status (OSC 7501) that shows what needs you.
+//! What GitUppa shows outside its own window: the terminal title, a desktop notification
+//! (OSC 9) when a PR newly needs you, and inside Rex a program status (OSC 7501).
 
+use std::collections::HashSet;
 use std::io::{self, Write};
 
 use base64::Engine;
@@ -8,18 +9,25 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 
 use crate::APP_NAME;
 use crate::app::App;
-use crate::model::{Group, Snapshot};
+use crate::model::{Entry, Group, Snapshot};
 
 /// Save and restore the terminal's title (xterm title stack).
 const PUSH_TITLE: &str = "\x1b[22;0t";
 const POP_TITLE: &str = "\x1b[23;0t";
 
+/// The groups that need you, with the word the title and notifications use for each.
+const NEEDS_YOU: [(Group, &str); 2] = [(Group::Review, "review"), (Group::Fix, "fix")];
+
 /// Remembers what was last written, so escape codes go out only when something changed.
 pub struct TerminalStatus {
     in_rex: bool,
+    /// Whether to send desktop notifications.
     notify: bool,
     title: Option<String>,
     status: Option<RexStatus>,
+    /// The PRs that needed you at the last update, as (URL, group); None before the first
+    /// snapshot, so what is already there at startup notifies nothing.
+    needs_you: Option<HashSet<(String, Group)>>,
 }
 
 impl TerminalStatus {
@@ -30,6 +38,7 @@ impl TerminalStatus {
             notify,
             title: None,
             status: None,
+            needs_you: None,
         }
     }
 
@@ -39,9 +48,11 @@ impl TerminalStatus {
         writer.flush()
     }
 
-    /// Writes the title and, in Rex, the status, when they changed since the last update.
+    /// Writes the title and, in Rex, the status, when they changed since the last update,
+    /// and a notification when a PR newly needs you.
     pub fn update(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
         self.update_title(app, writer)?;
+        self.notify_new(app, writer)?;
         if self.in_rex {
             self.update_rex_status(app, writer)?;
         }
@@ -56,6 +67,33 @@ impl TerminalStatus {
         writer.write_all(osc_title(&title).as_bytes())?;
         self.title = Some(title);
         Ok(())
+    }
+
+    /// A PR that moves between review and fix counts as new in the group it lands in.
+    fn notify_new(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
+        let Some(snapshot) = app.snapshot.as_ref() else {
+            self.needs_you = None;
+            return Ok(());
+        };
+        let entries = entries_needing_you(snapshot);
+        let new: Vec<(Group, &Entry)> = match &self.needs_you {
+            Some(previous) => entries
+                .iter()
+                .filter(|(group, entry)| !previous.contains(&(entry.pr.url.clone(), *group)))
+                .copied()
+                .collect(),
+            None => Vec::new(),
+        };
+        self.needs_you = Some(
+            entries
+                .iter()
+                .map(|(group, entry)| (entry.pr.url.clone(), *group))
+                .collect(),
+        );
+        if !self.notify || new.is_empty() {
+            return Ok(());
+        }
+        writer.write_all(osc_notification(&notification_text(&new)).as_bytes())
     }
 
     fn update_rex_status(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
@@ -105,7 +143,7 @@ fn needs_you_summary(snapshot: &Snapshot) -> Option<String> {
             .find(|section| section.group == group)
             .map_or(0, |section| section.entries.len())
     };
-    let parts: Vec<String> = [(Group::Review, "review"), (Group::Fix, "fix")]
+    let parts: Vec<String> = NEEDS_YOU
         .into_iter()
         .filter(|(group, _)| size(*group) > 0)
         .map(|(group, label)| format!("{} {label}", size(group)))
@@ -113,14 +151,74 @@ fn needs_you_summary(snapshot: &Snapshot) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-/// The escape code that sets the terminal title. Control characters are dropped, since
-/// they could end the code early.
-fn osc_title(text: &str) -> String {
-    let clean: String = text
-        .chars()
-        .filter(|character| !character.is_control())
+/// The PRs in the groups that need you, with their group.
+fn entries_needing_you(snapshot: &Snapshot) -> Vec<(Group, &Entry)> {
+    snapshot
+        .sections
+        .iter()
+        .filter(|section| NEEDS_YOU.iter().any(|(group, _)| *group == section.group))
+        .flat_map(|section| section.entries.iter().map(|entry| (section.group, entry)))
+        .collect()
+}
+
+/// "GitUppa: review acme/web#812 Add rate limits" for one PR, the fix reason in brackets,
+/// or "GitUppa: 2 to review, 1 to fix" for more.
+///
+/// Starting with the name says where it comes from, and keeps the text from starting with
+/// a digit, which Windows Terminal reads as a command.
+fn notification_text(new: &[(Group, &Entry)]) -> String {
+    if let [(group, entry)] = new {
+        let pr = &entry.pr;
+        let reason = match group {
+            Group::Fix => format!(" ({})", entry.reason.label()),
+            _ => String::new(),
+        };
+        return format!(
+            "{APP_NAME}: {} {}#{} {}{reason}",
+            word_for(*group),
+            pr.repo,
+            pr.number,
+            pr.title
+        );
+    }
+    let parts: Vec<String> = NEEDS_YOU
+        .into_iter()
+        .map(|(group, word)| {
+            let count = new
+                .iter()
+                .filter(|(new_group, _)| *new_group == group)
+                .count();
+            (count, word)
+        })
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, word)| format!("{count} to {word}"))
         .collect();
-    format!("\x1b]0;{clean}\x07")
+    format!("{APP_NAME}: {}", parts.join(", "))
+}
+
+fn word_for(group: Group) -> &'static str {
+    NEEDS_YOU
+        .iter()
+        .find(|(needs_you, _)| *needs_you == group)
+        .map_or("", |(_, word)| word)
+}
+
+/// The escape code that sets the terminal title.
+fn osc_title(text: &str) -> String {
+    format!("\x1b]0;{}\x07", without_control_characters(text))
+}
+
+/// The escape code for a desktop notification, which terminals show while you are in
+/// another app.
+fn osc_notification(text: &str) -> String {
+    format!("\x1b]9;{}\x07", without_control_characters(text))
+}
+
+/// Control characters could end an escape code early.
+fn without_control_characters(text: &str) -> String {
+    text.chars()
+        .filter(|character| !character.is_control())
+        .collect()
 }
 
 /// What needs the user, not what GitUppa is doing, so a refresh leaves it unchanged.
@@ -179,7 +277,7 @@ fn osc_rex_status(status: &RexStatus) -> String {
 mod tests {
     use super::*;
     use crate::model::Pr;
-    use crate::test_support::{app, pr, snapshot_of};
+    use crate::test_support::{app, pr, section, snapshot, snapshot_of};
 
     /// An app with `review` PRs in REVIEW, `fix` PRs in FIX, and one PR in WAITING.
     fn app_needing(review: usize, fix: usize) -> App {
@@ -223,6 +321,16 @@ mod tests {
         };
         let message = String::from_utf8(BASE64.decode(field("msg")).unwrap()).unwrap();
         Some((field("state"), message))
+    }
+
+    /// The text of the last desktop notification in what was written.
+    fn notification_in(output: &str) -> Option<String> {
+        output
+            .split("\x1b]9;")
+            .skip(1)
+            .last()
+            .and_then(|rest| rest.split('\x07').next())
+            .map(str::to_string)
     }
 
     fn updated(status: &mut TerminalStatus, app: &App) -> String {
@@ -362,6 +470,186 @@ mod tests {
         }
     }
 
+    mod notifications {
+        use super::*;
+
+        /// A status that has already seen a snapshot where nothing needed you.
+        fn seen_all_clear(in_rex: bool, notify: bool) -> TerminalStatus {
+            let mut status = TerminalStatus::new(in_rex, notify);
+            updated(&mut status, &app_needing(0, 0));
+            status
+        }
+
+        #[test]
+        fn it_notifies_nothing_for_the_first_snapshot() {
+            // Given
+            let mut status = TerminalStatus::new(true, true);
+
+            // When
+            let output = updated(&mut status, &app_needing(1, 1));
+
+            // Then
+            assert_eq!(notification_in(&output), None);
+        }
+
+        #[test]
+        fn it_notifies_a_new_review_with_its_pr() {
+            // Given
+            let mut status = seen_all_clear(true, true);
+            let to_review = pr("u")
+                .in_repo("acme/web")
+                .numbered(812)
+                .titled("Add rate limits")
+                .review_requested();
+
+            // When
+            let output = updated(&mut status, &app().showing(snapshot_of(vec![to_review])));
+
+            // Then
+            assert_eq!(
+                notification_in(&output).as_deref(),
+                Some("GitUppa: review acme/web#812 Add rate limits")
+            );
+        }
+
+        #[test]
+        fn it_notifies_a_new_fix_with_its_reason() {
+            // Given
+            let mut status = seen_all_clear(true, true);
+            let to_fix = pr("u").numbered(305).titled("Fix login").failing_ci();
+
+            // When
+            let output = updated(&mut status, &app().showing(snapshot_of(vec![to_fix])));
+
+            // Then
+            assert_eq!(
+                notification_in(&output).as_deref(),
+                Some("GitUppa: fix acme/api#305 Fix login (CI failing)")
+            );
+        }
+
+        #[test]
+        fn it_counts_several_new_prs() {
+            // Given
+            let mut status = seen_all_clear(true, true);
+
+            // When
+            let output = updated(&mut status, &app_needing(2, 1));
+
+            // Then
+            assert_eq!(
+                notification_in(&output).as_deref(),
+                Some("GitUppa: 2 to review, 1 to fix")
+            );
+        }
+
+        #[test]
+        fn it_leaves_out_a_group_with_nothing_new() {
+            // Given
+            let mut status = seen_all_clear(true, true);
+
+            // When
+            let output = updated(&mut status, &app_needing(2, 0));
+
+            // Then
+            assert_eq!(
+                notification_in(&output).as_deref(),
+                Some("GitUppa: 2 to review")
+            );
+        }
+
+        #[test]
+        fn it_notifies_only_what_is_new() {
+            // Given
+            let mut status = TerminalStatus::new(true, true);
+            updated(&mut status, &app_needing(1, 0));
+            let added = pr("added").numbered(7).titled("Add docs").failing_ci();
+            let mut prs = vec![pr("review0").review_requested(), added];
+            prs.push(pr("waiting0").pending_ci());
+
+            // When
+            let output = updated(&mut status, &app().showing(snapshot_of(prs)));
+
+            // Then
+            assert_eq!(
+                notification_in(&output).as_deref(),
+                Some("GitUppa: fix acme/api#7 Add docs (CI failing)")
+            );
+        }
+
+        #[test]
+        fn it_notifies_nothing_when_nothing_is_new() {
+            // Given
+            let mut status = TerminalStatus::new(true, true);
+            let app = app_needing(2, 1);
+            updated(&mut status, &app);
+
+            // When
+            let output = updated(&mut status, &app);
+
+            // Then
+            assert_eq!(notification_in(&output), None);
+        }
+
+        #[test]
+        fn it_notifies_a_pr_that_moved_from_review_to_fix() {
+            // Given
+            let mut status = TerminalStatus::new(true, true);
+            let moving = pr("u").titled("Add cache");
+            let in_review = section(Group::Review, vec![moving.clone()]);
+            updated(&mut status, &app().showing(snapshot(vec![in_review])));
+            let to_fix = section(Group::Fix, vec![moving.failing_ci()]);
+
+            // When
+            let output = updated(&mut status, &app().showing(snapshot(vec![to_fix])));
+
+            // Then
+            assert_eq!(
+                notification_in(&output).as_deref(),
+                Some("GitUppa: fix acme/api#1 Add cache (CI failing)")
+            );
+        }
+
+        #[test]
+        fn it_starts_over_after_the_snapshot_is_cleared() {
+            // Given (a cached snapshot of another account is dropped)
+            let mut status = seen_all_clear(true, true);
+            let mut cleared = app_needing(0, 0);
+            cleared.snapshot = None;
+            updated(&mut status, &cleared);
+
+            // When
+            let output = updated(&mut status, &app_needing(1, 1));
+
+            // Then
+            assert_eq!(notification_in(&output), None);
+        }
+
+        #[test]
+        fn it_notifies_nothing_when_notify_is_off() {
+            // Given
+            let mut status = seen_all_clear(true, false);
+
+            // When
+            let output = updated(&mut status, &app_needing(1, 1));
+
+            // Then
+            assert_eq!(notification_in(&output), None);
+        }
+
+        #[test]
+        fn it_notifies_outside_rex_too() {
+            // Given
+            let mut status = seen_all_clear(false, true);
+
+            // When
+            let output = updated(&mut status, &app_needing(1, 0));
+
+            // Then
+            assert!(notification_in(&output).is_some(), "{output:?}");
+        }
+    }
+
     mod changes {
         use super::*;
 
@@ -476,6 +764,18 @@ mod tests {
                 encoded,
                 "\x1b]7501;state=idle:app=gituppa:title=R2l0VXBwYQ==:msg=MiByZXZpZXc=\x1b\\"
             );
+        }
+
+        #[test]
+        fn it_strips_control_characters_from_a_notification() {
+            // Given
+            let text = "a\x1bb\x07c";
+
+            // When
+            let encoded = osc_notification(text);
+
+            // Then
+            assert_eq!(encoded, "\x1b]9;abc\x07");
         }
 
         #[test]

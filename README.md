@@ -21,7 +21,7 @@ It is built using [Rust](https://www.rust-lang.org/), together with [Ratatui](ht
   * [Groups](#groups)
   * [Keys](#keys)
 - [Configuration](#configuration)
-- [Terminal Title and Status](#terminal-title-and-status)
+- [Terminal Title and Notifications](#terminal-title-and-notifications)
 - [Troubleshooting](#troubleshooting)
 - [Built With](#built-with)
 - [Versioning](#versioning)
@@ -150,7 +150,7 @@ refresh_secs = 120
 # (toggle with v).
 compact = false
 
-# In Rex, let the pane alert you when something needs you.
+# Notify you when a pull request newly needs you, in terminals that support it.
 notify = true
 ```
 
@@ -158,11 +158,13 @@ notify = true
 
 > Each search reads up to 200 PRs, the most recently updated first, and GitUppa warns when it leaves any out. The `orgs` filter is applied after fetching, so PRs from other orgs count toward that limit.
 
-## Terminal Title and Status
+## Terminal Title and Notifications
 
 GitUppa keeps the terminal title up to date, for example `GitUppa · 2 review · 2 fix` or `GitUppa · all clear`, so a tab shows what needs you while you work elsewhere. This works in any terminal that supports title changes, such as iTerm2, Terminal.app, kitty, WezTerm, Ghostty, Windows Terminal, Alacritty and tmux (with `set-titles on`). On exit the previous title comes back, or is cleared where the terminal can't restore it.
 
-In Rex, GitUppa also reports a program status, so the pane can alert you when a review or fix comes in.
+When a pull request newly needs your review or a fix, GitUppa sends a desktop notification, such as `GitUppa: review acme/web#812 Add rate limits`. Rex, iTerm2, Ghostty, WezTerm and kitty show it, and Rex and Ghostty only while you are in another app. Set `notify = false` to turn it off.
+
+In Rex, GitUppa also shows what needs you as the pane's status.
 
 ## Troubleshooting
 

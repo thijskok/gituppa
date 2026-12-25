@@ -60,7 +60,7 @@ fn main() -> ExitCode {
         };
         let mut app = App::new(&demo::token(), &config);
         let (requests, events) = demo::spawn();
-        return run_terminal(&mut app, config.notify, false, &requests, &events);
+        return run_terminal(&mut app, false, false, &requests, &events);
     }
 
     let mut config = match load_config() {
@@ -98,7 +98,8 @@ fn load_config() -> Result<Config, String> {
 
 /// Takes over the terminal, runs the UI until the user quits, and gives the terminal back.
 ///
-/// `in_rex` turns on Rex's program status; demo mode leaves it off so it never alerts.
+/// `in_rex` turns on Rex's program status. Demo mode leaves it and `notify` off, so made-up
+/// PRs never alert.
 fn run_terminal(
     app: &mut App,
     notify: bool,
