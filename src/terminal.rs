@@ -1,5 +1,5 @@
 //! What GitUppa shows outside its own window: the terminal title (every terminal) and,
-//! inside Rex, a program status (OSC 7501) so a pane can say it needs you.
+//! inside Rex, a program status (OSC 7501) that shows what needs you.
 
 use std::io::{self, Write};
 
@@ -17,7 +17,6 @@ const POP_TITLE: &str = "\x1b[23;0t";
 /// Remembers what was last written, so escape codes go out only when something changed.
 pub struct TerminalStatus {
     in_rex: bool,
-    /// When false, never report `blocked`, so Rex has nothing to alert on.
     notify: bool,
     title: Option<String>,
     status: Option<RexStatus>,
@@ -60,22 +59,13 @@ impl TerminalStatus {
     }
 
     fn update_rex_status(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
-        let status = self.apply_notify_setting(rex_status(app));
+        let status = rex_status(app);
         if self.status.as_ref() == Some(&status) {
             return Ok(());
         }
         writer.write_all(osc_rex_status(&status).as_bytes())?;
         self.status = Some(status);
         Ok(())
-    }
-
-    /// Reports `blocked` as `idle` when notifying is off, so Rex has nothing to alert on.
-    fn apply_notify_setting(&self, mut status: RexStatus) -> RexStatus {
-        if self.notify || status.state != RexState::Blocked {
-            return status;
-        }
-        status.state = RexState::Idle;
-        status
     }
 }
 
@@ -133,8 +123,9 @@ fn osc_title(text: &str) -> String {
     format!("\x1b]0;{clean}\x07")
 }
 
-/// What needs the user, not what GitUppa is doing: Rex alerts when a program becomes
-/// blocked, so a refresh must not flip the state away and back.
+/// What needs the user, not what GitUppa is doing, so a refresh leaves it unchanged.
+///
+/// Never `blocked`: Rex would alert on it, and the desktop notification already does.
 fn rex_status(app: &App) -> RexStatus {
     let status = |state, message: &str| RexStatus {
         state,
@@ -144,7 +135,7 @@ fn rex_status(app: &App) -> RexStatus {
         return status(RexState::Error, error.lines().next().unwrap_or_default());
     }
     match app.snapshot.as_ref().and_then(needs_you_summary) {
-        Some(summary) => status(RexState::Blocked, &summary),
+        Some(summary) => status(RexState::Idle, &summary),
         None => status(RexState::Idle, "All clear"),
     }
 }
@@ -157,11 +148,10 @@ struct RexStatus {
     msg: String,
 }
 
-/// The states Rex knows. Rex alerts when a program becomes `Blocked`.
+/// The states GitUppa reports to Rex.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RexState {
     Idle,
-    Blocked,
     Error,
 }
 
@@ -169,7 +159,6 @@ impl RexState {
     fn as_str(self) -> &'static str {
         match self {
             RexState::Idle => "idle",
-            RexState::Blocked => "blocked",
             RexState::Error => "error",
         }
     }
@@ -299,7 +288,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn it_reports_blocked_with_the_counts_when_something_needs_you() {
+        fn it_reports_idle_with_the_counts_when_something_needs_you() {
             // Given
             let mut status = TerminalStatus::new(true, true);
 
@@ -309,7 +298,7 @@ mod tests {
             // Then
             assert_eq!(
                 rex_status_in(&output),
-                Some(("blocked".into(), "2 review · 1 fix".into()))
+                Some(("idle".into(), "2 review · 1 fix".into()))
             );
         }
 
@@ -347,7 +336,7 @@ mod tests {
 
         #[test]
         fn it_keeps_the_status_during_a_refresh() {
-            // Given (Rex alerts when a program becomes blocked, so a refresh must not flip it)
+            // Given
             let mut status = TerminalStatus::new(true, true);
             let mut app = app_needing(2, 0);
             updated(&mut status, &app);
@@ -358,21 +347,6 @@ mod tests {
 
             // Then
             assert_eq!(output, "");
-        }
-
-        #[test]
-        fn it_does_not_report_blocked_when_notify_is_off() {
-            // Given
-            let mut status = TerminalStatus::new(true, false);
-
-            // When
-            let output = updated(&mut status, &app_needing(2, 1));
-
-            // Then
-            assert_eq!(
-                rex_status_in(&output),
-                Some(("idle".into(), "2 review · 1 fix".into()))
-            );
         }
 
         #[test]
@@ -490,7 +464,7 @@ mod tests {
         fn it_encodes_a_rex_status_with_base64_text_fields() {
             // Given
             let status = RexStatus {
-                state: RexState::Blocked,
+                state: RexState::Idle,
                 msg: "2 review".into(),
             };
 
@@ -500,7 +474,7 @@ mod tests {
             // Then
             assert_eq!(
                 encoded,
-                "\x1b]7501;state=blocked:app=gituppa:title=R2l0VXBwYQ==:msg=MiByZXZpZXc=\x1b\\"
+                "\x1b]7501;state=idle:app=gituppa:title=R2l0VXBwYQ==:msg=MiByZXZpZXc=\x1b\\"
             );
         }
 
