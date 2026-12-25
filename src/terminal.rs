@@ -25,9 +25,9 @@ pub struct TerminalStatus {
     notify: bool,
     title: Option<String>,
     status: Option<RexStatus>,
-    /// The PRs that needed you at the last update, as (URL, group); None before the first
-    /// snapshot, so what is already there at startup notifies nothing.
-    needs_you: Option<HashSet<(String, Group)>>,
+    /// What needed you at the last update; None before the first snapshot, so what is
+    /// already there at startup notifies nothing.
+    baseline: Option<Baseline>,
 }
 
 impl TerminalStatus {
@@ -38,7 +38,7 @@ impl TerminalStatus {
             notify,
             title: None,
             status: None,
-            needs_you: None,
+            baseline: None,
         }
     }
 
@@ -69,27 +69,22 @@ impl TerminalStatus {
         Ok(())
     }
 
-    /// A PR that moves between review and fix counts as new in the group it lands in.
+    /// Notifies the PRs that need you and weren't in the baseline, in one notification.
     fn notify_new(&mut self, app: &App, writer: &mut impl Write) -> io::Result<()> {
         let Some(snapshot) = app.snapshot.as_ref() else {
-            self.needs_you = None;
+            self.baseline = None;
             return Ok(());
         };
         let entries = entries_needing_you(snapshot);
-        let new: Vec<(Group, &Entry)> = match &self.needs_you {
-            Some(previous) => entries
+        let new: Vec<(Group, &Entry)> = match &self.baseline {
+            Some(baseline) if baseline.shows_the_same_prs_as(snapshot) => entries
                 .iter()
-                .filter(|(group, entry)| !previous.contains(&(entry.pr.url.clone(), *group)))
+                .filter(|(group, entry)| !baseline.needed_you(entry, *group))
                 .copied()
                 .collect(),
-            None => Vec::new(),
+            _ => Vec::new(),
         };
-        self.needs_you = Some(
-            entries
-                .iter()
-                .map(|(group, entry)| (entry.pr.url.clone(), *group))
-                .collect(),
-        );
+        self.baseline = Some(Baseline::of(snapshot, &entries));
         if !self.notify || new.is_empty() {
             return Ok(());
         }
@@ -132,6 +127,37 @@ fn title_text(snapshot: Option<&Snapshot>) -> String {
     };
     let summary = needs_you_summary(snapshot).unwrap_or_else(|| "all clear".to_string());
     format!("{APP_NAME} · {summary}")
+}
+
+/// The PRs that needed you at the last update, to tell which ones are new.
+struct Baseline {
+    login: String,
+    team_requests: bool,
+    /// As (URL, group), so a PR that moves between review and fix counts as new.
+    needs_you: HashSet<(String, Group)>,
+}
+
+impl Baseline {
+    fn of(snapshot: &Snapshot, entries: &[(Group, &Entry)]) -> Baseline {
+        Baseline {
+            login: snapshot.login.clone(),
+            team_requests: snapshot.team_requests,
+            needs_you: entries
+                .iter()
+                .map(|(group, entry)| (entry.pr.url.clone(), *group))
+                .collect(),
+        }
+    }
+
+    /// Another account, or team requests switched on or off, shows other PRs rather than
+    /// new ones.
+    fn shows_the_same_prs_as(&self, snapshot: &Snapshot) -> bool {
+        self.login == snapshot.login && self.team_requests == snapshot.team_requests
+    }
+
+    fn needed_you(&self, entry: &Entry, group: Group) -> bool {
+        self.needs_you.contains(&(entry.pr.url.clone(), group))
+    }
 }
 
 /// "2 review · 2 fix", or None when neither group has items.
@@ -620,6 +646,38 @@ mod tests {
 
             // When
             let output = updated(&mut status, &app_needing(1, 1));
+
+            // Then
+            assert_eq!(notification_in(&output), None);
+        }
+
+        #[test]
+        fn it_starts_over_for_another_account() {
+            // Given (a cached snapshot of another account, replaced before the next draw)
+            let mut status = seen_all_clear(true, true);
+            let mut other_account = app_needing(1, 1);
+            if let Some(snapshot) = other_account.snapshot.as_mut() {
+                snapshot.login = "someone-else".into();
+            }
+
+            // When
+            let output = updated(&mut status, &other_account);
+
+            // Then
+            assert_eq!(notification_in(&output), None);
+        }
+
+        #[test]
+        fn it_starts_over_when_team_requests_are_toggled() {
+            // Given (team review requests are newly shown, not newly asked)
+            let mut status = seen_all_clear(true, true);
+            let mut with_teams = app_needing(1, 0);
+            if let Some(snapshot) = with_teams.snapshot.as_mut() {
+                snapshot.team_requests = true;
+            }
+
+            // When
+            let output = updated(&mut status, &with_teams);
 
             // Then
             assert_eq!(notification_in(&output), None);
