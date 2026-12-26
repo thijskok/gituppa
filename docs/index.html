@@ -201,38 +201,11 @@
 
   .command button:hover { color: var(--text); }
 
-  .install .demo-hint {
-    margin: 1rem 0 0;
-    color: var(--subtext);
-    font-size: 0.95rem;
-  }
+  /* Below the hero: one column of text */
 
-  /* Screen */
-
-  /* Recorded at 1500 pixels wide, so it stays sharp at twice its size on high-density screens. */
   .column {
     max-width: var(--column);
   }
-
-  .screen {
-    margin: 0;
-  }
-
-  .screen video {
-    display: block;
-    width: 100%;
-    height: auto;
-    border-radius: 14px;
-    background: var(--base);
-  }
-
-  .screen figcaption {
-    margin-top: 0.75rem;
-    font-size: 0.9rem;
-    color: var(--overlay);
-  }
-
-  /* Below the hero: one column, as wide as the demo */
 
   .column > section {
     padding-top: clamp(3.5rem, 8vw, 5.5rem);
@@ -263,9 +236,25 @@
     align-items: start;
   }
 
-  .what-screen {
+  .screen {
     position: sticky;
     top: 2rem;
+    margin: 0;
+  }
+
+  /* Recorded at 1500 pixels wide, so it stays sharp at twice its size on high-density screens. */
+  .screen video {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 14px;
+    background: var(--base);
+  }
+
+  .screen figcaption {
+    margin-top: 0.75rem;
+    font-size: 0.9rem;
+    color: var(--overlay);
   }
 
   /* The groups, drawn the way GitUppa draws them */
@@ -288,6 +277,12 @@
     font-size: 0.8rem;
     letter-spacing: 0.04em;
   }
+
+  .merge   { --accent: var(--merge); }
+  .review  { --accent: var(--review); }
+  .fix     { --accent: var(--fix); }
+  .build   { --accent: var(--build); }
+  .waiting { --accent: var(--waiting); }
 
   .group p {
     margin: 0;
@@ -319,12 +314,6 @@
     margin: 0.3rem 0 0;
     color: var(--subtext);
   }
-
-  .merge   { --accent: var(--merge); }
-  .review  { --accent: var(--review); }
-  .fix     { --accent: var(--fix); }
-  .build   { --accent: var(--build); }
-  .waiting { --accent: var(--waiting); }
 
   /* Getting started: a real sequence, so numbered */
 
@@ -418,7 +407,7 @@
   @media (max-width: 960px) {
     .column > .what { width: auto; grid-template-columns: 1fr; gap: 0; }
     .what-text { display: contents; }
-    .what-screen { position: static; order: 1; margin: 0 0 3rem; }
+    .screen { position: static; order: 1; margin-bottom: 3rem; }
     .groups { order: 2; }
   }
 
@@ -428,7 +417,6 @@
     .keys dd { margin-bottom: 0.75rem; }
     .command { width: 100%; justify-content: space-between; }
   }
-
 </style>
 </head>
 <body>
@@ -465,7 +453,6 @@
     </section>
 
     <div class="column">
-
       <section aria-labelledby="what" class="what">
         <div class="what-text">
           <h2 id="what">What GitUppa does</h2>
@@ -498,13 +485,11 @@
             </li>
           </ol>
         </div>
-        <div class="what-screen">
-          <figure class="screen">
-            <video id="demo" src="demo.mp4" poster="demo.png" width="1500" height="1340" muted loop playsinline preload="metadata"
-                   aria-label="GitUppa in demo mode: pull requests grouped under Ready to merge, Awaiting your review, Needs fixing, In progress and Waiting on others."></video>
-            <figcaption>Demo mode, with made-up pull requests. Try it yourself with <code>gituppa --demo</code>, no login needed.</figcaption>
-          </figure>
-        </div>
+        <figure class="screen">
+          <video id="demo" src="demo.mp4" poster="demo.png" width="1500" height="1340" muted loop playsinline preload="metadata"
+                 aria-label="GitUppa in demo mode: pull requests grouped under Ready to merge, Awaiting your review, Needs fixing, In progress and Waiting on others, then narrowed by a search."></video>
+          <figcaption>Demo mode, with made-up pull requests. Try it yourself with <code>gituppa --demo</code>, no login needed.</figcaption>
+        </figure>
       </section>
 
       <section aria-labelledby="more">
@@ -559,7 +544,7 @@
           <ul>
             <li>It takes the token from <code>gh auth token</code>, <code>GITHUB_TOKEN</code> or <code>GH_TOKEN</code>, and never writes it to disk.</li>
             <li>It only reads: it sends queries to your GitHub server's API and talks to nothing else.</li>
-            <li>It keeps the last list of pull requests in your cache folder, so the next start is instant.</li>
+            <li>The only thing it stores is the last list of pull requests, in your cache folder.</li>
           </ul>
         </aside>
       </section>
