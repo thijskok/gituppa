@@ -299,6 +299,21 @@ impl App {
         self.handle_key(KeyEvent::new(code, KeyModifiers::NONE))
     }
 
+    /// Presses a key per character, as typing does.
+    pub fn type_text(&mut self, text: &str) {
+        text.chars().for_each(|character| {
+            self.press(KeyCode::Char(character));
+        });
+    }
+
+    /// Types `text` after `/` and presses Enter, leaving the search on.
+    pub fn searched_for(mut self, text: &str) -> Self {
+        self.press(KeyCode::Char('/'));
+        self.type_text(text);
+        self.press(KeyCode::Enter);
+        self
+    }
+
     pub fn press_ctrl(&mut self, letter: char) -> Action {
         self.handle_key(KeyEvent::new(KeyCode::Char(letter), KeyModifiers::CONTROL))
     }

@@ -126,11 +126,12 @@ The CI column shows `✓` for passing, `✗` for failing and `·` for no checks.
 | `PgUp` `PgDn`, `Home` `End` | Jump |
 | `Enter` | Open the PR in your browser: for a review its "Files changed" page, for failing CI its "Checks" page |
 | `y` | Copy the PR's link, also over SSH where the terminal supports it |
+| `/` | Search by repo, title or author: every word you type must match. `Enter` returns to the list with the search on, `Esc` clears it |
 | `r` | Refresh now |
 | `t` | Toggle team review requests |
 | `v` | Toggle the compact layout |
 | `?` | Help |
-| `q`, `Esc`, `Ctrl+C` | Quit |
+| `q`, `Esc`, `Ctrl+C` | Quit. With a search on, `Esc` clears it first |
 
 ## Configuration
 

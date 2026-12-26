@@ -7,6 +7,7 @@ use crate::APP_NAME;
 use crate::auth::{DEFAULT_HOST, Token, TokenKind, TokenSource, limited_token_warning};
 use crate::config::Config;
 use crate::model::{Group, Pr, Reason, Snapshot};
+use crate::search::Search;
 use crate::worker::Event;
 
 /// One line of the list. Only `Pr` rows are selectable; the rest frame each group.
@@ -27,6 +28,14 @@ pub enum Action {
     Open(String),
     Copy(String),
     Refresh,
+}
+
+/// What key presses do: act on the list, close the help popup, or type into the search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    List,
+    Help,
+    Search,
 }
 
 /// Where the shown snapshot came from.
@@ -58,7 +67,9 @@ pub struct App {
     /// A local hiccup (such as no browser), shown until the next key press. Unlike `error`,
     /// it says nothing about GitHub, so it doesn't change the Rex status.
     pub notice: Option<String>,
-    pub show_help: bool,
+    pub mode: Mode,
+    /// Narrows the list to matching PRs. The snapshot itself keeps every PR.
+    pub search: Search,
     /// The selected row, counting the group rows too.
     ///
     /// Always a PR row or None.
@@ -85,7 +96,8 @@ impl App {
             refreshing: false,
             error: None,
             notice: None,
-            show_help: false,
+            mode: Mode::List,
+            search: Search::default(),
             list_state: ListState::default(),
             page_height: 0,
             compact: config.compact,
@@ -94,21 +106,25 @@ impl App {
 
     /// The list's rows: per group a header, a rule, the column labels and its PRs, with a
     /// spacer between groups. Compact leaves out the rules and shows the labels once, on top.
+    /// Only PRs that match the search are listed, and groups left without any are left out.
     pub fn rows(&self) -> Vec<Row> {
         let Some(snapshot) = &self.snapshot else {
             return Vec::new();
         };
         let mut rows = Vec::new();
-        if self.compact && !snapshot.sections.is_empty() {
-            rows.extend([Row::Labels, Row::Spacer]);
-        }
         for (section_index, section) in snapshot.sections.iter().enumerate() {
-            if section_index > 0 {
+            let matching: Vec<usize> = (0..section.entries.len())
+                .filter(|&index| self.search.matches(&section.entries[index].pr))
+                .collect();
+            if matching.is_empty() {
+                continue;
+            }
+            if !rows.is_empty() {
                 rows.push(Row::Spacer);
             }
             rows.push(Row::Header {
                 group: section.group,
-                count: section.entries.len(),
+                count: matching.len(),
             });
             if !self.compact {
                 rows.push(Row::Rule {
@@ -116,10 +132,13 @@ impl App {
                 });
                 rows.push(Row::Labels);
             }
-            rows.extend((0..section.entries.len()).map(|index| Row::Pr {
+            rows.extend(matching.into_iter().map(|index| Row::Pr {
                 section: section_index,
                 index,
             }));
+        }
+        if self.compact && !rows.is_empty() {
+            rows.splice(0..0, [Row::Labels, Row::Spacer]);
         }
         rows
     }
@@ -140,18 +159,12 @@ impl App {
     /// When that PR is gone, the nearest PR row is selected instead.
     pub fn apply_snapshot(&mut self, snapshot: Snapshot, origin: SnapshotOrigin) {
         let snapshot = self.keep_configured_orgs(snapshot);
-        let previous_url = self.selected_pr().map(|pr| pr.url.clone());
-        let previous_row = self.list_state.selected().unwrap_or(0);
-
-        self.snapshot = Some(snapshot);
-        self.origin = origin;
-        self.refreshing = false;
-        self.error = None;
-
-        let rows = self.rows();
-        let same_pr = previous_url.and_then(|url| self.row_of(&rows, &url));
-        let selected = same_pr.or_else(|| nearest_pr_row(&rows, previous_row, Direction::Down));
-        self.list_state.select(selected);
+        self.keeping_selection(|app| {
+            app.snapshot = Some(snapshot);
+            app.origin = origin;
+            app.refreshing = false;
+            app.error = None;
+        });
     }
 
     /// Shows a failed fetch, keeping whatever snapshot is already on screen.
@@ -208,18 +221,26 @@ impl App {
         self.notice = None;
         let ctrl_c =
             key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
-        if ctrl_c || key.code == KeyCode::Char('q') {
+        if ctrl_c {
             return Action::Quit;
         }
-        if self.show_help {
-            self.show_help = false;
-            return Action::None;
+        match self.mode {
+            Mode::List => self.handle_list_key(key.code),
+            Mode::Help => self.handle_help_key(key.code),
+            Mode::Search => self.handle_search_key(key),
         }
+    }
 
-        match key.code {
-            KeyCode::Esc => Action::Quit,
+    fn handle_list_key(&mut self, code: KeyCode) -> Action {
+        match code {
+            KeyCode::Esc if !self.search.is_empty() => self.clear_search(),
+            KeyCode::Char('q') | KeyCode::Esc => Action::Quit,
             KeyCode::Char('?') => {
-                self.show_help = true;
+                self.mode = Mode::Help;
+                Action::None
+            }
+            KeyCode::Char('/') => {
+                self.mode = Mode::Search;
                 Action::None
             }
             KeyCode::Up | KeyCode::Char('k') => self.step(Direction::Up),
@@ -233,6 +254,30 @@ impl App {
             KeyCode::Char('r') if self.start_refresh() => Action::Refresh,
             KeyCode::Char('t') => self.toggle_team_requests(),
             KeyCode::Char('v') => self.toggle_compact(),
+            _ => Action::None,
+        }
+    }
+
+    /// Any key closes the help popup without acting on it; `q` still quits.
+    fn handle_help_key(&mut self, code: KeyCode) -> Action {
+        if code == KeyCode::Char('q') {
+            return Action::Quit;
+        }
+        self.mode = Mode::List;
+        Action::None
+    }
+
+    /// Characters type into the search, so `q`, `j` and the like don't act on the list.
+    /// Ctrl and Alt combinations type nothing.
+    fn handle_search_key(&mut self, key: KeyEvent) -> Action {
+        let plain = key.modifiers.difference(KeyModifiers::SHIFT).is_empty();
+        match key.code {
+            KeyCode::Char(character) if plain => self.edit_search(|search| search.push(character)),
+            KeyCode::Backspace => self.edit_search(Search::pop),
+            KeyCode::Up => self.step(Direction::Up),
+            KeyCode::Down => self.step(Direction::Down),
+            KeyCode::Enter => self.finish_search(),
+            KeyCode::Esc => self.clear_search(),
             _ => Action::None,
         }
     }
@@ -330,11 +375,7 @@ impl App {
 
     /// Switches between the regular and the compact layout, keeping the same PR selected.
     fn toggle_compact(&mut self) -> Action {
-        let selected_url = self.selected_pr().map(|pr| pr.url.clone());
-        self.compact = !self.compact;
-        let rows = self.rows();
-        let selected = selected_url.and_then(|url| self.row_of(&rows, &url));
-        self.list_state.select(selected);
+        self.keeping_selection(|app| app.compact = !app.compact);
         Action::None
     }
 
@@ -347,6 +388,38 @@ impl App {
             return Action::None;
         }
         Action::Refresh
+    }
+
+    fn edit_search(&mut self, edit: impl FnOnce(&mut Search)) -> Action {
+        self.keeping_selection(|app| edit(&mut app.search));
+        Action::None
+    }
+
+    /// Back to the list keys with the search on. A search of only spaces is dropped.
+    fn finish_search(&mut self) -> Action {
+        if self.search.is_empty() {
+            self.search.clear();
+        }
+        self.mode = Mode::List;
+        Action::None
+    }
+
+    /// Back to the list keys with every PR listed again.
+    fn clear_search(&mut self) -> Action {
+        self.mode = Mode::List;
+        self.edit_search(Search::clear)
+    }
+
+    /// Applies `change` to what the list shows, then selects the same PR again. When that
+    /// PR is no longer listed, the nearest PR row is selected instead.
+    fn keeping_selection(&mut self, change: impl FnOnce(&mut App)) {
+        let previous_url = self.selected_pr().map(|pr| pr.url.clone());
+        let previous_row = self.list_state.selected().unwrap_or(0);
+        change(self);
+        let rows = self.rows();
+        let same_pr = previous_url.and_then(|url| self.row_of(&rows, &url));
+        let selected = same_pr.or_else(|| nearest_pr_row(&rows, previous_row, Direction::Down));
+        self.list_state.select(selected);
     }
 
     /// Moves to the next PR row in `direction`, staying put at either end.
@@ -1252,6 +1325,287 @@ mod tests {
         }
     }
 
+    mod searching {
+        use super::*;
+
+        /// REVIEW holds "web-1" and "api-1"; BUILD holds "api-2".
+        fn web_and_api() -> Snapshot {
+            snapshot_of(vec![
+                pr("web-1").in_repo("acme/web").review_requested(),
+                pr("api-1")
+                    .in_repo("acme/api")
+                    .review_requested()
+                    .updated_minutes_ago(2),
+                pr("api-2").in_repo("acme/api"),
+            ])
+        }
+
+        fn listed_urls(app: &App) -> Vec<String> {
+            app.rows()
+                .into_iter()
+                .filter_map(|row| app.pr_at(row).map(|pr| pr.url.clone()))
+                .collect()
+        }
+
+        fn header_counts(app: &App) -> Vec<(Group, usize)> {
+            app.rows()
+                .into_iter()
+                .filter_map(|row| match row {
+                    Row::Header { group, count } => Some((group, count)),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        #[test]
+        fn it_narrows_the_list_while_typing() {
+            // Given
+            let mut app = app().showing(web_and_api());
+
+            // When
+            app.press(KeyCode::Char('/'));
+            app.type_text("web");
+
+            // Then
+            assert_eq!(listed_urls(&app), vec!["web-1"]);
+        }
+
+        #[test]
+        fn it_counts_only_the_matches_in_each_header() {
+            // Given
+            let mut app = app().showing(web_and_api());
+
+            // When
+            app.press(KeyCode::Char('/'));
+            app.type_text("api");
+
+            // Then
+            assert_eq!(
+                header_counts(&app),
+                vec![(Group::Review, 1), (Group::Build, 1)]
+            );
+        }
+
+        #[test]
+        fn it_leaves_out_groups_without_matches() {
+            // Given
+            let mut app = app().showing(web_and_api());
+
+            // When
+            app.press(KeyCode::Char('/'));
+            app.type_text("web");
+
+            // Then
+            assert_eq!(header_counts(&app), vec![(Group::Review, 1)]);
+        }
+
+        #[test]
+        fn it_types_letters_that_are_keys_in_the_list() {
+            // Given
+            let mut app = app().showing(web_and_api());
+            app.press(KeyCode::Char('/'));
+
+            // When
+            let actions: Vec<Action> = "qyr?"
+                .chars()
+                .map(|character| app.press(KeyCode::Char(character)))
+                .collect();
+
+            // Then
+            assert_eq!(actions, vec![Action::None; 4]);
+            assert_eq!(app.search.text(), "qyr?");
+            assert_eq!(app.mode, Mode::Search);
+        }
+
+        #[test]
+        fn it_types_no_letter_for_ctrl_or_alt_combinations() {
+            // Given
+            let mut app = app().showing(web_and_api());
+            app.press(KeyCode::Char('/'));
+            app.type_text("web");
+
+            // When
+            app.press_ctrl('w');
+            app.handle_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::ALT));
+
+            // Then
+            assert_eq!(app.search.text(), "web");
+        }
+
+        #[test]
+        fn it_types_capitals_typed_with_shift() {
+            // Given
+            let mut app = app().showing(web_and_api());
+            app.press(KeyCode::Char('/'));
+
+            // When
+            app.handle_key(KeyEvent::new(KeyCode::Char('W'), KeyModifiers::SHIFT));
+
+            // Then
+            assert_eq!(app.search.text(), "W");
+        }
+
+        #[test]
+        fn it_removes_the_last_character_with_backspace() {
+            // Given
+            let mut app = app().showing(web_and_api());
+            app.press(KeyCode::Char('/'));
+            app.type_text("webx");
+
+            // When
+            app.press(KeyCode::Backspace);
+
+            // Then
+            assert_eq!(listed_urls(&app), vec!["web-1"]);
+        }
+
+        #[test]
+        fn it_moves_among_the_matches_while_typing() {
+            // Given
+            let mut app = app().showing(web_and_api());
+            app.press(KeyCode::Char('/'));
+            app.type_text("api");
+
+            // When
+            app.press(KeyCode::Down);
+
+            // Then
+            assert_eq!(app.selected_url(), Some("api-2"));
+        }
+
+        #[test]
+        fn it_keeps_the_search_and_acts_on_the_matches_after_enter() {
+            // Given
+            let mut app = app().showing(web_and_api()).searched_for("api");
+
+            // When
+            let action = app.press(KeyCode::Char('y'));
+
+            // Then
+            assert_eq!(action, Action::Copy("api-1".into()));
+            assert_eq!(listed_urls(&app), vec!["api-1", "api-2"]);
+        }
+
+        #[test]
+        fn it_drops_a_search_of_only_spaces_on_enter() {
+            // Given
+            let mut app = app().showing(web_and_api());
+
+            // When
+            app = app.searched_for("  ");
+
+            // Then
+            assert_eq!(app.search.text(), "");
+            assert_eq!(app.mode, Mode::List);
+        }
+
+        #[test]
+        fn it_adds_to_a_kept_search_after_another_slash() {
+            // Given
+            let mut app = app().showing(web_and_api()).searched_for("api");
+
+            // When
+            app.press(KeyCode::Char('/'));
+            app.type_text(" 2");
+
+            // Then
+            assert_eq!(listed_urls(&app), vec!["api-2"]);
+        }
+
+        #[test]
+        fn it_clears_the_search_with_esc_while_typing() {
+            // Given
+            let mut app = app().showing(web_and_api());
+            app.press(KeyCode::Char('/'));
+            app.type_text("web");
+
+            // When
+            let action = app.press(KeyCode::Esc);
+
+            // Then
+            assert_eq!(action, Action::None);
+            assert_eq!(app.mode, Mode::List);
+            assert_eq!(listed_urls(&app), vec!["web-1", "api-1", "api-2"]);
+        }
+
+        #[test]
+        fn it_clears_a_kept_search_with_esc_before_quitting_with_it() {
+            // Given
+            let mut app = app().showing(web_and_api()).searched_for("web");
+
+            // When
+            let first = app.press(KeyCode::Esc);
+            let second = app.press(KeyCode::Esc);
+
+            // Then
+            assert_eq!(first, Action::None);
+            assert_eq!(listed_urls(&app), vec!["web-1", "api-1", "api-2"]);
+            assert_eq!(second, Action::Quit);
+        }
+
+        #[test]
+        fn it_keeps_the_selected_pr_when_it_still_matches() {
+            // Given
+            let mut app = app().showing(web_and_api());
+            app.press(KeyCode::End);
+
+            // When
+            app = app.searched_for("api");
+
+            // Then
+            assert_eq!(app.selected_url(), Some("api-2"));
+        }
+
+        #[test]
+        fn it_selects_a_match_when_the_selected_pr_stops_matching() {
+            // Given (web-1 is selected)
+            let app = app().showing(web_and_api());
+
+            // When
+            let app = app.searched_for("api");
+
+            // Then
+            assert_eq!(app.selected_url(), Some("api-1"));
+        }
+
+        #[test]
+        fn it_selects_nothing_when_nothing_matches() {
+            // Given
+            let app = app().showing(web_and_api());
+
+            // When
+            let mut app = app.searched_for("billing");
+
+            // Then
+            assert_eq!(app.selected_url(), None);
+            assert_eq!(app.press(KeyCode::Enter), Action::None);
+        }
+
+        #[test]
+        fn it_keeps_the_search_when_a_new_snapshot_arrives() {
+            // Given
+            let app = app().showing(web_and_api()).searched_for("web");
+
+            // When
+            let app = app.showing(web_and_api());
+
+            // Then
+            assert_eq!(listed_urls(&app), vec!["web-1"]);
+        }
+
+        #[test]
+        fn it_keeps_the_search_in_the_compact_layout() {
+            // Given
+            let mut app = app().showing(web_and_api()).searched_for("web");
+
+            // When
+            app.press(KeyCode::Char('v'));
+
+            // Then
+            assert_eq!(listed_urls(&app), vec!["web-1"]);
+        }
+    }
+
     mod help_and_quit {
         use super::*;
 
@@ -1264,7 +1618,7 @@ mod tests {
             app.press(KeyCode::Char('?'));
 
             // Then
-            assert!(app.show_help);
+            assert_eq!(app.mode, Mode::Help);
         }
 
         #[test]
@@ -1277,7 +1631,7 @@ mod tests {
 
             // Then
             assert_eq!(action, Action::None);
-            assert!(!app.show_help);
+            assert_eq!(app.mode, Mode::List);
         }
 
         #[test]

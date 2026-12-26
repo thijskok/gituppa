@@ -120,10 +120,13 @@ fn keep_group_heading_visible(app: &mut App) {
         return;
     };
     let rows = app.rows();
-    let Some(Row::Pr { index: 0, .. }) = rows.get(selected).copied() else {
+    if !matches!(rows.get(selected), Some(Row::Pr { .. })) {
         return;
-    };
+    }
     let above = &rows[..selected];
+    if matches!(above.last(), Some(Row::Pr { .. })) {
+        return;
+    }
     let is_first_pr = !above.iter().any(|row| matches!(row, Row::Pr { .. }));
     let heading_row = if is_first_pr {
         0
@@ -294,7 +297,7 @@ mod tests {
     use super::*;
     use crate::model::Pr;
     use crate::test_support::{
-        app, app_with, config, pr, render, review_and_draft_app, section, snapshot,
+        app, app_with, config, pr, render, review_and_draft_app, section, snapshot, snapshot_of,
     };
     use ratatui::crossterm::event::KeyCode;
     use ratatui::style::{Color, Modifier};
@@ -546,6 +549,35 @@ mod tests {
             // Then
             assert!(text.contains("STATUS"), "{text}");
             assert!(text.contains("AWAITING YOUR REVIEW (10)"), "{text}");
+        }
+
+        #[test]
+        fn it_brings_back_the_heading_when_the_search_hides_the_groups_first_pr() {
+            // Given (the search hides the first three PRs of the group)
+            let prs = (0..20)
+                .map(|number| {
+                    let title = if number < 3 { "other" } else { "match" };
+                    pr(&format!("https://x/{number}"))
+                        .numbered(number)
+                        .updated_minutes_ago(number as i64)
+                        .review_requested()
+                        .titled(title)
+                })
+                .collect();
+            let mut app = app().showing(snapshot_of(prs));
+            render(&mut app, 80, 14);
+            app.press(KeyCode::End);
+            render(&mut app, 80, 14);
+            app = app.searched_for("match");
+            render(&mut app, 80, 14);
+
+            // When
+            app.press(KeyCode::Home);
+            let text = render(&mut app, 80, 14).text();
+
+            // Then
+            assert!(text.contains("AWAITING YOUR REVIEW (17)"), "{text}");
+            assert!(text.contains("STATUS"), "{text}");
         }
     }
 

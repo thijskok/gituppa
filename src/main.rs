@@ -7,6 +7,7 @@ mod demo;
 mod github;
 mod grouping;
 mod model;
+mod search;
 mod terminal;
 #[cfg(test)]
 mod test_support;

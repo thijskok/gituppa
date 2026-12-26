@@ -38,6 +38,8 @@ fn help_lines(app: &App) -> Vec<Line<'static>> {
         Line::from("  Home End       First / last"),
         Line::from("  Enter          Open in browser"),
         Line::from("  y              Copy the link"),
+        Line::from("  /              Search by repo, title or author"),
+        Line::from("  Esc            Clear the search"),
         Line::from("  r              Refresh now"),
         Line::from("  t              Toggle team review requests"),
         Line::from("  v              Toggle the compact layout"),

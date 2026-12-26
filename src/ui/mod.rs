@@ -13,7 +13,7 @@ use ratatui::widgets::{Block, BorderType, Padding, Paragraph, Wrap};
 use unicode_width::UnicodeWidthStr;
 
 use crate::APP_NAME;
-use crate::app::{App, SnapshotOrigin};
+use crate::app::{App, Mode, SnapshotOrigin};
 use crate::model::Snapshot;
 use format::{relative_age, truncate};
 
@@ -57,12 +57,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, now: DateTime<Utc>) {
 
     frame.render_widget(notices, notice_area);
     draw_body(frame, app, body_area, now);
-    frame.render_widget(
-        Paragraph::new(footer_line(app, footer_area.width)).alignment(Alignment::Right),
-        footer_area,
-    );
+    draw_footer(frame, app, footer_area);
 
-    if app.show_help {
+    if app.mode == Mode::Help {
         help::draw(frame, app);
     }
 }
@@ -219,6 +216,10 @@ fn draw_body(frame: &mut Frame, app: &mut App, area: Rect, now: DateTime<Utc>) {
         draw_centered(frame, area, empty_state_lines(app, snapshot));
         return;
     }
+    if app.rows().is_empty() {
+        draw_centered(frame, area, no_match_lines(app));
+        return;
+    }
     list::draw(frame, app, area, now);
 }
 
@@ -261,6 +262,17 @@ fn empty_state_lines(app: &App, snapshot: &Snapshot) -> Vec<Line<'static>> {
     ]
 }
 
+/// The search hides every PR: say so, and how to get them back.
+fn no_match_lines(app: &App) -> Vec<Line<'static>> {
+    vec![
+        Line::styled(
+            format!("No pull requests match \"{}\".", app.search.text().trim()),
+            theme::HEADING,
+        ),
+        Line::from("Press Esc to clear the search."),
+    ]
+}
+
 /// "across 4 orgs" or "in acme, globex": the orgs the search covered.
 fn search_scope(app: &App, snapshot: &Snapshot) -> String {
     if app.orgs.is_empty() {
@@ -269,32 +281,72 @@ fn search_scope(app: &App, snapshot: &Snapshot) -> String {
     format!("in {}", app.orgs.join(", "))
 }
 
-/// A local notice, such as "Copied …", until the next key press. Otherwise the key hints,
-/// with labels when they fit and just the keys when they don't.
-fn footer_line(app: &App, width: u16) -> Line<'static> {
+/// A local notice, such as "Copied …", until the next key press. Otherwise the search on
+/// the left, when there is one, and the keys on the right.
+fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(notice) = &app.notice {
-        return Line::styled(truncate(notice, width as usize), theme::WARNING);
+        let notice = Line::styled(truncate(notice, area.width as usize), theme::WARNING);
+        frame.render_widget(Paragraph::new(notice).alignment(Alignment::Right), area);
+        return;
     }
-    let labeled = key_hints(true);
+    let search = search_line(app);
+    let search_width = (search.width() as u16).min(area.width);
+    let [search_area, hints_area] =
+        Layout::horizontal([Constraint::Length(search_width), Constraint::Fill(1)]).areas(area);
+    frame.render_widget(Paragraph::new(search), search_area);
+    if app.mode == Mode::Search {
+        let cursor_column = search_area.right().saturating_sub(1);
+        frame.set_cursor_position((cursor_column, search_area.y));
+    }
+    frame.render_widget(
+        Paragraph::new(key_hints(app, hints_area.width)).alignment(Alignment::Right),
+        hints_area,
+    );
+}
+
+/// "/ rate limit" and a space for the cursor, while typing or while a search is on.
+fn search_line(app: &App) -> Line<'static> {
+    if app.mode != Mode::Search && app.search.is_empty() {
+        return Line::default();
+    }
+    Line::from(vec![
+        Span::styled("/ ", theme::KEY),
+        Span::raw(format!("{} ", app.search.text())),
+    ])
+}
+
+/// The keys that work right now, with labels when they fit and just the keys when they don't.
+fn key_hints(app: &App, width: u16) -> Line<'static> {
+    let keys = footer_keys(app);
+    let labeled = hints_line(&keys, true);
     if labeled.width() <= width as usize {
         return labeled;
     }
-    key_hints(false)
+    hints_line(&keys, false)
+}
+
+/// The search's keys come first, so they stay in place while typing.
+fn footer_keys(app: &App) -> Vec<(&'static str, &'static str)> {
+    if app.mode == Mode::Search {
+        return vec![("⏎", "done"), ("esc", "clear")];
+    }
+    let mut keys = Vec::new();
+    if !app.search.is_empty() {
+        keys.push(("esc", "clear"));
+    }
+    keys.extend([("↑↓", "move"), ("⏎", "open"), ("y", "copy")]);
+    if app.search.is_empty() {
+        keys.push(("/", "search"));
+    }
+    keys.extend([("r", "refresh"), ("?", "help"), ("q", "quit")]);
+    keys
 }
 
 /// "[r] refresh  [q] quit", or "[r] [q]" without labels.
-fn key_hints(with_labels: bool) -> Line<'static> {
-    const FOOTER_KEYS: [(&str, &str); 6] = [
-        ("↑↓", "move"),
-        ("⏎", "open"),
-        ("y", "copy"),
-        ("r", "refresh"),
-        ("?", "help"),
-        ("q", "quit"),
-    ];
+fn hints_line(keys: &[(&str, &str)], with_labels: bool) -> Line<'static> {
     let separator = if with_labels { "  " } else { " " };
     let mut spans = Vec::new();
-    for (position, (key, label)) in FOOTER_KEYS.iter().enumerate() {
+    for (position, (key, label)) in keys.iter().enumerate() {
         if position > 0 {
             spans.push(Span::raw(separator));
         }
@@ -311,6 +363,7 @@ mod tests {
     use crate::test_support::{
         app, app_with, config, enterprise_app, render, review_and_draft_app, snapshot,
     };
+    use ratatui::crossterm::event::KeyCode;
     use ratatui::style::Color;
 
     const LONG_ERROR: &str =
@@ -841,6 +894,51 @@ mod tests {
         }
     }
 
+    mod body_while_searching {
+        use super::*;
+
+        #[test]
+        fn it_says_when_nothing_matches_the_search() {
+            // Given
+            let mut app = review_and_draft_app().searched_for("billing");
+
+            // When
+            let screen = render(&mut app, 100, 20);
+
+            // Then
+            assert!(
+                screen
+                    .text()
+                    .contains("No pull requests match \"billing\"."),
+                "{}",
+                screen.text()
+            );
+            assert!(
+                screen.text().contains("Press Esc to clear the search."),
+                "{}",
+                screen.text()
+            );
+            assert!(
+                !screen.text().contains("Nothing needs you"),
+                "{}",
+                screen.text()
+            );
+        }
+
+        #[test]
+        fn it_lists_only_the_matches() {
+            // Given
+            let mut app = review_and_draft_app().searched_for("rate");
+
+            // When
+            let screen = render(&mut app, 100, 20);
+
+            // Then
+            assert!(screen.text().contains("rate limit"), "{}", screen.text());
+            assert!(!screen.text().contains("IN PROGRESS"), "{}", screen.text());
+        }
+    }
+
     mod footer {
         use super::*;
 
@@ -854,12 +952,68 @@ mod tests {
 
             // Then
             assert!(
-                screen
-                    .footer()
-                    .contains("[↑↓] move  [⏎] open  [y] copy  [r] refresh  [?] help  [q] quit"),
+                screen.footer().contains(
+                    "[↑↓] move  [⏎] open  [y] copy  [/] search  [r] refresh  [?] help  [q] quit"
+                ),
                 "{}",
                 screen.text()
             );
+        }
+
+        #[test]
+        fn it_shows_the_search_and_how_to_finish_or_clear_it_while_typing() {
+            // Given
+            let mut app = review_and_draft_app();
+            app.press(KeyCode::Char('/'));
+            app.type_text("rate");
+
+            // When
+            let screen = render(&mut app, 100, 20);
+
+            // Then
+            assert!(screen.footer().contains("/ rate"), "{}", screen.text());
+            assert!(
+                screen.footer().contains("[⏎] done  [esc] clear"),
+                "{}",
+                screen.text()
+            );
+            assert!(!screen.footer().contains("[q]"), "{}", screen.text());
+        }
+
+        #[test]
+        fn it_keeps_the_keys_in_place_while_typing() {
+            // Given
+            let mut app = review_and_draft_app();
+            app.press(KeyCode::Char('/'));
+            app.type_text("r");
+            let before = render(&mut app, 100, 20).footer();
+
+            // When
+            app.type_text("ate");
+            let after = render(&mut app, 100, 20).footer();
+
+            // Then
+            assert_eq!(before.find("[⏎] done"), after.find("[⏎] done"), "{after}");
+        }
+
+        #[test]
+        fn it_shows_a_kept_search_and_how_to_clear_it() {
+            // Given
+            let mut app = review_and_draft_app().searched_for("rate");
+
+            // When
+            let screen = render(&mut app, 100, 20);
+
+            // Then
+            assert!(screen.footer().contains("/ rate"), "{}", screen.text());
+            assert!(
+                screen.footer().contains(
+                    "[esc] clear  [↑↓] move  [⏎] open  [y] copy  [r] refresh  [?] help  [q] quit"
+                ),
+                "{}",
+                screen.text()
+            );
+            assert!(!screen.footer().contains("[/]"), "{}", screen.text());
         }
 
         #[test]
@@ -943,6 +1097,16 @@ mod tests {
             for (width, height) in sizes {
                 render(&mut review_and_draft_app(), width, height);
                 render(&mut review_and_draft_app().with_help_open(), width, height);
+                render(
+                    &mut review_and_draft_app().searched_for("rate"),
+                    width,
+                    height,
+                );
+                render(
+                    &mut review_and_draft_app().searched_for("billing"),
+                    width,
+                    height,
+                );
             }
 
             // Then (reaching this point means nothing panicked)
