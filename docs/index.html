@@ -252,6 +252,22 @@
     color: var(--subtext);
   }
 
+  /* What GitUppa does: the groups on the left, the demo beside them, in view while you read */
+
+  .column > .what {
+    max-width: 75rem;
+    width: calc(100vw - 2 * clamp(1.25rem, 4vw, 3rem));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 3.5rem;
+    align-items: start;
+  }
+
+  .what-screen {
+    position: sticky;
+    top: 2rem;
+  }
+
   /* The groups, drawn the way GitUppa draws them */
 
   .groups {
@@ -259,18 +275,18 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 1.75rem;
+    gap: 1.4rem;
   }
 
   .group-title {
-    margin: 0 0 0.6rem;
-    padding-bottom: 0.4rem;
-    border-bottom: 1px solid var(--accent);
+    margin: 0 0 0.4rem;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
     color: var(--accent);
     font-family: var(--mono);
-    font-weight: 700;
-    font-size: 1rem;
-    letter-spacing: 0.01em;
+    font-weight: 600;
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
   }
 
   .group p {
@@ -281,7 +297,27 @@
     margin-top: 0.25rem;
     color: var(--accent);
     font-family: var(--mono);
-    font-size: 0.85rem;
+    font-size: 0.8rem;
+  }
+
+  /* What else it does */
+
+  .features {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.75rem 3rem;
+    margin: 0;
+  }
+
+  .features dt {
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .features dd {
+    margin: 0.3rem 0 0;
+    color: var(--subtext);
   }
 
   .merge   { --accent: var(--merge); }
@@ -301,6 +337,31 @@
   .steps li + li { margin-top: 1rem; }
   .steps li::marker { font-family: var(--mono); color: var(--overlay); }
   .steps p { margin: 0.25rem 0 0; color: var(--subtext); }
+
+  /* Your token: a quiet note under the steps */
+
+  .note {
+    margin-top: 2.5rem;
+    padding: 1.1rem 1.4rem;
+    border: 1px solid var(--surface);
+    border-radius: 10px;
+    background: var(--mantle);
+  }
+
+  .note h3 {
+    margin: 0 0 0.5rem;
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .note ul {
+    margin: 0;
+    padding-left: 1.2rem;
+    color: var(--subtext);
+  }
+
+  .note li + li { margin-top: 0.35rem; }
 
   /* Keys */
 
@@ -354,11 +415,20 @@
 
   footer a { color: var(--subtext); }
 
+  @media (max-width: 960px) {
+    .column > .what { width: auto; grid-template-columns: 1fr; gap: 0; }
+    .what-text { display: contents; }
+    .what-screen { position: static; order: 1; margin: 0 0 3rem; }
+    .groups { order: 2; }
+  }
+
   @media (max-width: 720px) {
+    .features { grid-template-columns: 1fr; }
     .keys { grid-template-columns: 1fr; gap: 0.15rem; }
     .keys dd { margin-bottom: 0.75rem; }
     .command { width: 100%; justify-content: space-between; }
   }
+
 </style>
 </head>
 <body>
@@ -366,6 +436,7 @@
 
   <header class="topbar">
     <nav>
+      <a href="https://github.com/thijskok/gituppa/releases/tag/v0.4.0">v0.4.0</a>
       <a href="https://github.com/thijskok/gituppa">GitHub</a>
       <a href="https://crates.io/crates/gituppa">crates.io</a>
     </nav>
@@ -390,48 +461,80 @@
           <code><span class="prompt" id="install-prompt">$</span> <span id="install-command">brew install thijskok/tap/gituppa</span></code>
           <button type="button" id="copy" aria-describedby="install-command">Copy</button>
         </div>
-        <p class="demo-hint">Just looking? Run <code>gituppa --demo</code>, no login needed.</p>
       </div>
     </section>
 
     <div class="column">
-      <figure class="screen">
-        <video id="demo" src="demo.mp4" poster="demo.png" width="1800" height="1230" muted loop playsinline preload="metadata"
-               aria-label="GitUppa in demo mode: pull requests grouped under Ready to merge, Awaiting your review, Needs fixing, In progress and Waiting on others, with repo, title, author, CI, age and status columns."></video>
-        <figcaption>Demo mode, with made-up pull requests.</figcaption>
-      </figure>
 
-      <section aria-labelledby="groups">
-        <h2 id="groups">Grouped by who it's waiting on</h2>
-        <p class="lead">Every pull request lands in exactly one group, and its status says why. Empty groups stay hidden.</p>
+      <section aria-labelledby="what" class="what">
+        <div class="what-text">
+          <h2 id="what">What GitUppa does</h2>
+          <p class="lead">GitUppa looks up every open pull request that involves you, across all your orgs: the ones you wrote, the ones you're asked to review, and the ones you're assigned to or already reviewed. It sorts each one into a group by who has to act next, and says why it's there.</p>
+          <ol class="groups">
+            <li class="group merge">
+              <h3 class="group-title">READY TO MERGE</h3>
+              <p>Your pull request is approved, its checks pass and it merges cleanly.</p>
+              <p class="reasons">ready</p>
+            </li>
+            <li class="group review">
+              <h3 class="group-title">AWAITING YOUR REVIEW</h3>
+              <p>Someone asked for your review, or pushed new commits after you reviewed.</p>
+              <p class="reasons">first review, new commits</p>
+            </li>
+            <li class="group fix">
+              <h3 class="group-title">NEEDS FIXING</h3>
+              <p>Your pull request is blocked on you: checks fail, changes were requested, or it conflicts.</p>
+              <p class="reasons">CI failing, changes requested, conflicts</p>
+            </li>
+            <li class="group build">
+              <h3 class="group-title">IN PROGRESS</h3>
+              <p>Your own work that isn't up for review yet: a draft, no reviewer asked, or only comments so far.</p>
+              <p class="reasons">draft, no reviewer yet, commented</p>
+            </li>
+            <li class="group waiting">
+              <h3 class="group-title">WAITING ON OTHERS</h3>
+              <p>Nothing to do until someone else moves: CI is running, a reviewer is looking, or you already reviewed. While a review is pending, it names who you're waiting on.</p>
+              <p class="reasons">CI running, in review, in re-review, merge check, you reviewed</p>
+            </li>
+          </ol>
+        </div>
+        <div class="what-screen">
+          <figure class="screen">
+            <video id="demo" src="demo.mp4" poster="demo.png" width="1800" height="1230" muted loop playsinline preload="metadata"
+                   aria-label="GitUppa in demo mode: pull requests grouped under Ready to merge, Awaiting your review, Needs fixing, In progress and Waiting on others."></video>
+            <figcaption>Demo mode, with made-up pull requests. Try it yourself with <code>gituppa --demo</code>, no login needed.</figcaption>
+          </figure>
+        </div>
+      </section>
 
-        <ol class="groups">
-          <li class="group merge">
-            <h3 class="group-title">READY TO MERGE</h3>
-            <p>Your pull request is approved, its checks pass and it merges cleanly.</p>
-            <p class="reasons">ready</p>
-          </li>
-          <li class="group review">
-            <h3 class="group-title">AWAITING YOUR REVIEW</h3>
-            <p>Someone asked for your review, or pushed new commits after you reviewed.</p>
-            <p class="reasons">first review, new commits</p>
-          </li>
-          <li class="group fix">
-            <h3 class="group-title">NEEDS FIXING</h3>
-            <p>Your pull request is blocked on you: checks fail, changes were requested, or it conflicts.</p>
-            <p class="reasons">CI failing, changes requested, conflicts</p>
-          </li>
-          <li class="group build">
-            <h3 class="group-title">IN PROGRESS</h3>
-            <p>Your own work that isn't up for review yet: a draft, no reviewer asked, or only comments so far.</p>
-            <p class="reasons">draft, no reviewer yet, commented</p>
-          </li>
-          <li class="group waiting">
-            <h3 class="group-title">WAITING ON OTHERS</h3>
-            <p>Nothing to do until someone else moves: CI is running, a reviewer is looking, or you already reviewed. While a review is pending, it names who you're waiting on.</p>
-            <p class="reasons">CI running, in review, in re-review, merge check, you reviewed</p>
-          </li>
-        </ol>
+      <section aria-labelledby="more">
+        <h2 id="more">What else it does</h2>
+        <dl class="features">
+          <div>
+            <dt>Notifications</dt>
+            <dd>A desktop notification when a pull request newly needs your review or a fix, in Rex, iTerm2, Ghostty, WezTerm and kitty.</dd>
+          </div>
+          <div>
+            <dt>Search</dt>
+            <dd>Press <kbd>/</kbd> and type part of a repo, title or author to narrow the list.</dd>
+          </div>
+          <div>
+            <dt>Terminal title</dt>
+            <dd>The tab shows what needs you, such as <code>GitUppa · 2 review · 2 fix</code>, while you work elsewhere. In Rex, the pane's status does too.</dd>
+          </div>
+          <div>
+            <dt>The right page</dt>
+            <dd><kbd>Enter</kbd> opens the changed files when you're asked to review, and the checks when CI fails.</dd>
+          </div>
+          <div>
+            <dt>Instant start</dt>
+            <dd>It opens with the list from last time while it fetches a fresh one, then refreshes every 2 minutes.</dd>
+          </div>
+          <div>
+            <dt>Your orgs, your server</dt>
+            <dd>Limit the list to the orgs you care about, include your teams' review requests, or point it at GitHub Enterprise.</dd>
+          </div>
+        </dl>
       </section>
 
       <section aria-labelledby="start">
@@ -450,6 +553,15 @@
             <p>It refreshes in the background every 2 minutes. Press <kbd>?</kbd> for help.</p>
           </li>
         </ol>
+
+        <aside class="note" aria-labelledby="token">
+          <h3 id="token">What GitUppa does with your token</h3>
+          <ul>
+            <li>It takes the token from <code>gh auth token</code>, <code>GITHUB_TOKEN</code> or <code>GH_TOKEN</code>, and never writes it to disk.</li>
+            <li>It only reads: it sends queries to your GitHub server's API and talks to nothing else.</li>
+            <li>It keeps the last list of pull requests in your cache folder, so the next start is instant.</li>
+          </ul>
+        </aside>
       </section>
 
       <section aria-labelledby="keys">
@@ -461,6 +573,8 @@
           <dd>Open in your browser <span class="detail">(the changed files for a review, the checks when CI fails)</span></dd>
           <dt><kbd>y</kbd></dt>
           <dd>Copy the link <span class="detail">(also over SSH, where the terminal supports it)</span></dd>
+          <dt><kbd>/</kbd></dt>
+          <dd>Search by repo, title or author <span class="detail">(Esc clears it)</span></dd>
           <dt><kbd>r</kbd></dt>
           <dd>Refresh now</dd>
           <dt><kbd>t</kbd></dt>
