@@ -5,9 +5,9 @@ Output docs/demo.gif
 Output docs/demo.mp4
 
 Set Shell zsh
-Set FontSize 24
-Set Width 1800
-Set Height 1230
+Set FontSize 26
+Set Width 1500
+Set Height 1340
 Set Padding 24
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 60ms
@@ -22,14 +22,18 @@ Show
 Sleep 1s
 Screenshot docs/demo.png
 
-Down@400ms 4
+Down@400ms 3
 Sleep 1s
 
-Type "r" Sleep 3s
-Type "r" Sleep 3s
+# Search narrows the list as you type; Enter keeps it, Esc brings everything back.
+Type "/" Sleep 500ms
+Type@250ms "api" Sleep 2s
+Enter Sleep 1s
+Down@400ms 2
+Sleep 1s
+Escape Sleep 2s
 
-Type "v" Sleep 2s
-Type "v" Sleep 1s
+Type "r" Sleep 3s
 
 Type "?" Sleep 3s
 Escape Sleep 1s
